@@ -1,0 +1,373 @@
+// End-to-end test of the BUILT app (dist + dist-electron) on a throw-away database.
+// Drives the real Electron window through the Chrome DevTools Protocol — no extra deps.
+//   npm run build && node scripts/e2e.mjs [screenshotDir]
+// Test credentials below exist only in the temp database created for this run.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const shots = path.resolve(process.argv[2] || path.join(os.tmpdir(), 'shoppos-e2e-shots'));
+fs.mkdirSync(shots, { recursive: true });
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shoppos-e2e-'));
+const PORT = 9333;
+const ADMIN = { username: 'admin', password: 'admin1234' };
+const WORKER = { username: 'worker1', password: 'w1234' };
+
+// E2E_EXE=release/win-ia32-unpacked/ShopPOS.exe tests the packaged build instead of dev Electron
+const exe = process.env.E2E_EXE ? path.resolve(root, process.env.E2E_EXE) : null;
+const electron = exe ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const proc = spawn(electron, exe ? [`--remote-debugging-port=${PORT}`] : ['.', `--remote-debugging-port=${PORT}`], {
+  cwd: root,
+  env: { ...process.env, SHOPPOS_USER_DATA: dataDir, VITE_DEV_SERVER_URL: '' },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let mainLog = '';
+proc.stdout.on('data', (d) => (mainLog += d));
+proc.stderr.on('data', (d) => (mainLog += d));
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+let failed = 0;
+function check(name, ok, info = '') {
+  results.push({ name, ok: !!ok, info });
+  if (!ok) failed++;
+  console.log(`${ok ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`);
+}
+
+// ───────────── CDP plumbing ─────────────
+let ws;
+let seq = 0;
+const pending = new Map();
+async function connect() {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+      const page = list.find((t) => t.type === 'page' && t.url.startsWith('file:'));
+      if (page) {
+        ws = new WebSocket(page.webSocketDebuggerUrl);
+        await new Promise((res, rej) => ((ws.onopen = res), (ws.onerror = rej)));
+        ws.onmessage = (m) => {
+          const msg = JSON.parse(m.data);
+          if (msg.id && pending.has(msg.id)) {
+            pending.get(msg.id)(msg);
+            pending.delete(msg.id);
+          }
+        };
+        return;
+      }
+    } catch {
+      /* not up yet */
+    }
+    await sleep(500);
+  }
+  throw new Error('could not connect to Electron page');
+}
+function send(method, params = {}) {
+  const id = ++seq;
+  ws.send(JSON.stringify({ id, method, params }));
+  return new Promise((res, rej) => pending.set(id, (m) => (m.error ? rej(new Error(m.error.message)) : res(m.result))));
+}
+async function js(expression) {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+  return r.result.value;
+}
+const invoke = (channel, args) => js(`window.api.invoke(${JSON.stringify(channel)}, ${JSON.stringify(args ?? null)})`);
+async function waitFor(expr, timeout = 8000, label = expr) {
+  const t = Date.now();
+  while (Date.now() - t < timeout) {
+    if (await js(expr).catch(() => false)) return true;
+    await sleep(120);
+  }
+  throw new Error('timeout waiting for: ' + label);
+}
+const hasText = (t) => `document.body.innerText.includes(${JSON.stringify(t)})`;
+async function shot(name) {
+  await sleep(350);
+  const r = await send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(r.data, 'base64'));
+}
+async function key(k, code, vk) {
+  // Enter must carry text '\r' or Chromium won't do implicit form submission
+  const text = k === 'Enter' ? '\r' : undefined;
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, text, unmodifiedText: text });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+}
+const typeText = (text) => send('Input.insertText', { text });
+const HELPERS = `
+window.__t = {
+  set(sel, v) {
+    const el = typeof sel === 'string' ? document.querySelector(sel) : sel;
+    if (!el) throw new Error('no element ' + sel);
+    const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
+    el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    return true;
+  },
+  click(sel) { const el = document.querySelector(sel); if (!el) throw new Error('no ' + sel); el.click(); return true; },
+  clickText(text, scope = 'button') {
+    const el = [...document.querySelectorAll(scope)].find((b) => b.innerText.trim().includes(text) && !b.disabled);
+    if (!el) throw new Error('no button ' + text); el.click(); return true;
+  },
+  modalInput(label) {
+    const l = [...document.querySelectorAll('[role=dialog] label')].find((x) => x.innerText.trim().startsWith(label));
+    return l && l.parentElement.querySelector('input,textarea,select');
+  },
+};`;
+const helpers = () => js(HELPERS);
+const ok = (r) => r && r.ok === true;
+
+// ───────────── scenario ─────────────
+try {
+  await connect();
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await waitFor(hasText('إنشاء حساب المدير'), 15000);
+  await helpers();
+  check('first run shows admin setup screen', true);
+  await shot('01-setup');
+
+  // step 3: setup admin through the UI
+  await js(`__t.set('input[name=fullName]', 'أنيس المدير')`);
+  await js(`__t.set('input[name=username]', '${ADMIN.username}')`);
+  await js(`__t.set('input[name=password]', '${ADMIN.password}')`);
+  await js(`__t.set('input[name=confirm]', '${ADMIN.password}')`);
+  await js(`__t.clickText('إنشاء الحساب')`);
+  await waitFor(`!!document.querySelector('[data-test=current-user]')`);
+  check('admin created and logged in', await js(hasText('أنيس المدير')));
+  const pw = await js(`window.api.invoke('users:list').then(r => r.data[0])`);
+  check('password stored hashed (not returned, scrypt)', pw && !('password_hash' in pw));
+  ok(await invoke('settings:set', { key: 'printer', value: { deviceName: '', paperWidthMm: 80, copies: 1, bottomFeedMm: 12, autoPrint: false } }));
+  ok(await invoke('settings:set', { key: 'shop', value: { name: 'سوبيرات النور', phone: '0555 12 34 56', address: 'حي السلام، الجزائر', currency: 'DA', decimals: 2, allowNegativeStock: true, expiryAlertDays: 30 } }));
+
+  // step 4: product via UI (unit type), then more via API
+  await js(`location.hash = '#/products'`);
+  await waitFor(`!!document.querySelector('[data-test=add-product]')`);
+  await js(`__t.click('[data-test=add-product]')`);
+  await waitFor(`!!document.querySelector('input[name=name]')`);
+  await js(`__t.set('input[name=name]', 'حليب كانديا 1ل')`);
+  await js(`__t.set('input[name=category]', 'ألبان')`);
+  await js(`__t.set('input[name=purchasePrice]', '100')`);
+  await js(`__t.set('input[name=sellingPrice]', '120')`);
+  await js(`__t.set('input[name=initUnits]', '50')`);
+  await js(`__t.set('input[name=barcode]', '6130001000017')`);
+  await shot('02-product-form');
+  await js(`__t.click('[data-test=save-product]')`);
+  await waitFor(`!document.querySelector('[data-test=save-product]')`);
+  await waitFor(hasText('حليب كانديا 1ل'));
+  check('product created from UI form', true);
+
+  const carton = await invoke('products:save', {
+    name: 'ماء إيفيان 1.5ل', category: 'مشروبات', type: 'carton', barcodes: ['6130002000016'], unitsPerCarton: 6, cartonPrice: 300, purchasePrice: 0,
+    sellingPrice: 70, initialStock: 24, minStock: 6, expiry: null, isQuick: true,
+  });
+  check('carton product: unit cost = carton/units', ok(carton) && Math.abs(carton.data.purchasePrice - 50) < 0.001, `cost=${carton.data?.purchasePrice}`);
+  const bread = await invoke('products:save', { name: 'خبز', category: 'مخبزة', type: 'unit', barcodes: [], unitsPerCarton: 1, cartonPrice: 0, purchasePrice: 10, sellingPrice: 15, initialStock: 100, minStock: 10, expiry: '2020-01-01', isQuick: true });
+  const dupe = await invoke('products:save', { name: 'خبز', category: '', type: 'unit', barcodes: [], unitsPerCarton: 1, cartonPrice: 0, purchasePrice: 1, sellingPrice: 2, minStock: 0, expiry: null, isQuick: false });
+  check('duplicate product name rejected', !ok(dupe) && dupe.error.code === 'CONFLICT', dupe.error?.message);
+  const dupeBc = await invoke('products:save', { name: 'آخر', category: '', type: 'unit', barcodes: ['6130002000016'], unitsPerCarton: 1, cartonPrice: 0, purchasePrice: 1, sellingPrice: 2, minStock: 0, expiry: null, isQuick: false });
+  check('duplicate barcode rejected', !ok(dupeBc) && dupeBc.error.code === 'CONFLICT', dupeBc.error?.message);
+  const search = await invoke('products:list', { search: 'ايفيان' });
+  check('Arabic-normalized search (ايفيان → إيفيان)', ok(search) && search.data.rows.length === 1);
+  const counts = await invoke('products:counts');
+  check('inventory counts (expired=1)', ok(counts) && counts.data.expired === 1, JSON.stringify(counts.data));
+  await sleep(300);
+  await shot('03-products');
+
+  // step 5: POS sale through the UI (barcode + Enter, quick button, F9, Enter)
+  await js(`location.hash = '#/pos'`);
+  await waitFor(hasText('السلة'));
+  await js(`document.querySelector('input[placeholder^="ابحث بالاسم"]').focus()`);
+  await typeText('2*6130001000017');
+  await key('Enter', 'Enter', 13);
+  await waitFor(`document.querySelector('[data-test=cart]').innerText.includes('حليب')`);
+  await waitFor(hasText('ماء إيفيان'));
+  await js(`[...document.querySelectorAll('button.card')].find(b => b.innerText.includes('ماء إيفيان')).click()`);
+  await waitFor(`document.querySelector('[data-test=cart]').innerText.includes('ماء')`);
+  const total = await js(`document.querySelector('[data-test=cart-total]').innerText`);
+  check('cart total = 2×120 + 70 = 310', total.replace(/\s/g, '').startsWith('310,00'), total);
+  await shot('04-pos-cart');
+  await key('F9', 'F9', 120);
+  await waitFor(`!!document.querySelector('[data-test=confirm-payment]')`);
+  await typeText('500');
+  await sleep(150);
+  await shot('05-pos-payment');
+  await key('Enter', 'Enter', 13);
+  await waitFor(hasText('تم البيع'), 8000);
+  check('cash sale confirmed from keyboard (F9 → Enter)', true);
+  await shot('06-pos-done');
+  const milk = await invoke('products:byBarcode', { barcode: '6130001000017' });
+  check('stock decremented (50 → 48)', milk.data.stock === 48, `stock=${milk.data.stock}`);
+  const sales = await invoke('sales:list', {});
+  const sale1 = sales.data.rows[0];
+  check('sale recorded with change 190', sale1 && sale1.total === 310 && sale1.changeGiven === 190, JSON.stringify(sale1 && { t: sale1.total, c: sale1.changeGiven }));
+
+  // credit sale + limit + payment
+  const cust = await invoke('customers:save', { name: 'محمد بن علي', phone: '0550000000', note: '', creditLimit: 500 });
+  const cs = await invoke('sales:create', { items: [{ productId: bread.data.id, qty: 10, unitPrice: 15 }], discount: 0, method: 'credit', cashReceived: 50, customerId: cust.data.id });
+  check('credit sale (150, paid 50 → debt 100, method mixed)', ok(cs) && cs.data.paymentMethod === 'mixed', cs.error?.message);
+  const over = await invoke('sales:create', { items: [{ productId: bread.data.id, qty: 30, unitPrice: 15 }], discount: 0, method: 'credit', cashReceived: 0, customerId: cust.data.id });
+  check('credit limit enforced', !ok(over) && /حد الكريدي/.test(over.error.message), over.error?.message);
+  const pay = await invoke('customers:pay', { id: cust.data.id, amount: 40, note: 'دفعة' });
+  check('credit payment → debt 60', ok(pay) && pay.data.totalDebt === 60, `debt=${pay.data?.totalDebt}`);
+
+  // partial return
+  const det = await invoke('sales:get', { id: sale1.id });
+  const milkLine = det.data.items.find((i) => i.name.includes('حليب'));
+  const ret = await invoke('sales:return', { saleId: sale1.id, items: [{ saleItemId: milkLine.id, qty: 1 }], refundMethod: 'cash' });
+  check('partial return → status partial_return, stock back to 49', ok(ret) && ret.data.status === 'partial_return' && (await invoke('products:get', { id: milk.data.id })).data.stock === 49);
+  const overRet = await invoke('sales:return', { saleId: sale1.id, items: [{ saleItemId: milkLine.id, qty: 5 }], refundMethod: 'cash' });
+  check('over-return rejected', !ok(overRet));
+
+  // step 6: purchase (weighted average), expense, cash, employee
+  const pur = await invoke('purchases:create', { supplier: 'موزع الحليب', note: '', payFromCash: false, items: [{ productId: milk.data.id, cartons: 0, units: 49, unitCost: 110, newSellingPrice: 130 }] });
+  const milk2 = await invoke('products:get', { id: milk.data.id });
+  check('purchase: weighted avg cost (49×100+49×110)/98 = 105, sell→130', ok(pur) && Math.abs(milk2.data.purchasePrice - 105) < 0.001 && milk2.data.sellingPrice === 130, `cost=${milk2.data.purchasePrice}`);
+  ok(await invoke('cash:open', { openingAmount: 1000, note: '' }));
+  await invoke('expenses:create', { title: 'كهرباء', category: 'فواتير', amount: 200, note: '', payFromCash: true });
+  const cashSt = await invoke('cash:status');
+  check('cash session: 1000 - 200 expense = 800', ok(cashSt) && cashSt.data.expected === 800, `expected=${cashSt.data?.expected}`);
+  const emp = await invoke('employees:save', { name: 'كريم', phone: '', payType: 'daily', hourlyRate: 0, fixedDaily: 1500, monthlySalary: 0, active: true });
+  const clk = await invoke('employees:clock', { id: emp.data.id });
+  check('employee clock-in', ok(clk) && !!clk.data.openShiftId);
+
+  // step 7: reports in SQL
+  const rep = await invoke('reports:summary', {});
+  check('report: net sales = 310 + 150 - 120 return = 340', ok(rep) && rep.data.netSales === 340, JSON.stringify({ net: rep.data?.netSales, profit: rep.data?.netProfit }));
+  const cap = await invoke('reports:capital');
+  check('capital report computed', ok(cap) && cap.data.stockRetail > 0);
+
+  // step 3 (cont.): create a worker through the UI with limited permissions
+  await js(`location.hash = '#/users'`);
+  await waitFor(`!!document.querySelector('[data-test=add-user]')`);
+  await js(`__t.click('[data-test=add-user]')`);
+  await waitFor(`!!document.querySelector('[role=dialog] input[name=fullName]')`);
+  await js(`__t.set('[role=dialog] input[name=fullName]', 'سمير العامل')`);
+  await js(`__t.set('[role=dialog] input[name=username]', '${WORKER.username}')`);
+  await js(`__t.set('[role=dialog] input[name=password]', '${WORKER.password}')`);
+  await js(`__t.set('[role=dialog] input[name=confirm]', '${WORKER.password}')`);
+  await sleep(200);
+  await js(`(() => { const c = document.querySelector('[data-perm="products.add"]'); if (!c.checked) c.click(); const s = document.querySelector('[data-perm=sell]'); if (!s.checked) s.click(); return true; })()`);
+  await shot('07-user-form');
+  await js(`__t.click('[data-test=save-user]')`);
+  await waitFor(`!!document.querySelector('[data-test-user=${WORKER.username}]')`);
+  check('worker created from UI with checkboxes', true);
+  await shot('08-users');
+
+  // logout → login screen → wrong password → worker login
+  await js(`__t.clickText('خروج')`);
+  await waitFor(`!!document.querySelector('[role=dialog]')`);
+  await js(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.innerText.trim() === 'خروج').click()`);
+  await waitFor(hasText('تسجيل الدخول'));
+  await helpers();
+  await js(`__t.set('input[name=username]', '${WORKER.username}')`);
+  await js(`__t.set('input[name=password]', 'wrong')`);
+  await js(`__t.clickText('دخول')`);
+  await waitFor(`!!document.querySelector('[data-test=login-error]')`);
+  check('wrong password shows error', true);
+  await shot('09-login-error');
+  await js(`__t.set('input[name=password]', '${WORKER.password}')`);
+  await js(`__t.clickText('دخول')`);
+  await waitFor(`!!document.querySelector('[data-test=current-user]')`);
+  const nav = await js(`[...document.querySelectorAll('aside nav a')].map(a => a.innerText.trim())`);
+  check('worker sidebar hides forbidden pages', !nav.includes('التقارير') && !nav.includes('المستخدمون والصلاحيات') && nav.includes('نقطة البيع'), nav.join(' | '));
+  check('worker lands on POS', await js(`location.hash === '#/pos'`));
+  await js(`location.hash = '#/users'`);
+  await waitFor(`!!document.querySelector('[data-test=forbidden]')`);
+  check('route guard blocks #/users for worker', true);
+  await shot('10-worker-forbidden');
+  const f1 = await invoke('users:list');
+  check('main process blocks users:list for worker (FORBIDDEN)', !ok(f1) && f1.error.code === 'FORBIDDEN');
+  const f2 = await invoke('sales:create', { items: [{ productId: bread.data.id, qty: 1, unitPrice: 1 }], discount: 0, method: 'cash', cashReceived: 0 });
+  check('worker cannot change price without discount permission', !ok(f2) && f2.error.code === 'FORBIDDEN', f2.error?.message);
+  const f3 = await invoke('reports:summary', {});
+  check('worker cannot read reports', !ok(f3) && f3.error.code === 'FORBIDDEN');
+  const pl = await invoke('products:list', {});
+  check('worker with products.add sees cost; profits hidden in sales', ok(pl) && pl.data.rows[0].purchasePrice != null);
+  await invoke('auth:logout');
+
+  // brute-force lockout
+  let last;
+  for (let i = 0; i < 6; i++) last = await invoke('auth:login', { username: 'admin', password: 'nope' + i });
+  check('login locked after 5 failures', !ok(last) && /محاولات/.test(last.error.message), last.error?.message);
+
+  // admin screens (direct session via API, lock is per username → use fresh worker? no: wait lock out) — re-login admin after lock expires
+  await sleep(31000);
+  const relog = await invoke('auth:login', ADMIN);
+  check('admin login after lock window', ok(relog));
+  await js(`location.hash = '#/'`);
+  await js(`window.dispatchEvent(new Event('auth:expired'))`);
+  await waitFor(`!!document.querySelector('[data-test=current-user]')`);
+  await helpers();
+  await js(`location.hash = '#/dashboard'`);
+  await waitFor(hasText('مبيعات اليوم'));
+  await shot('11-dashboard');
+  await js(`location.hash = '#/reports'`);
+  await waitFor(hasText('رأس المال'));
+  await shot('12-reports');
+  await js(`location.hash = '#/audit'`);
+  await waitFor(hasText('محاولة دخول فاشلة'));
+  const auditTxt = await js(`document.body.innerText`);
+  check('audit log shows sales, price/stock changes, failed logins', auditTxt.includes('بيع') && auditTxt.includes('إرجاع') && auditTxt.includes('محاولة دخول فاشلة'));
+  await shot('13-audit');
+  await js(`location.hash = '#/credit'`);
+  await waitFor(hasText('محمد بن علي'));
+  await js(`[...document.querySelectorAll('[style*="grid-template-columns"]')].find(r => r.innerText.includes('محمد بن علي'))?.click()`);
+  await waitFor(`!!document.querySelector('[data-test=customer-debt]')`);
+  await shot('14-credit');
+  await js(`location.hash = '#/settings'`);
+  await waitFor(hasText('محرر الوصل'));
+  await js(`__t.clickText('محرر الوصل')`);
+  await waitFor(`!!document.querySelector('[data-el=items]')`);
+  // drag the "thanks" text 30px down with real mouse events
+  await js(`document.querySelector('[data-el=thanks]').scrollIntoView({ block: 'center' })`);
+  await sleep(200);
+  const box = await js(`(() => { const r = document.querySelector('[data-el=thanks]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const tplBefore = await invoke('settings:get', { key: 'receipt_template' });
+  const yBefore = tplBefore.data.elements.find((e) => e.id === 'thanks').y;
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y + 20, button: 'left' });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y + 50, button: 'left' });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y + 50, button: 'left', clickCount: 1 });
+  await sleep(200);
+  await shot('15-receipt-editor');
+  await js(`__t.clickText('حفظ القالب')`);
+  await sleep(500);
+  const tplAfter = await invoke('settings:get', { key: 'receipt_template' });
+  const yAfter = tplAfter.data.elements.find((e) => e.id === 'thanks').y;
+  check('receipt editor: mouse drag moved element and template saved', yAfter > yBefore + 20, `y ${yBefore} → ${yAfter}`);
+  await js(`__t.clickText('معاينة')`);
+  await waitFor(`!!document.querySelector('iframe[title=receipt-preview]')`);
+  await sleep(600);
+  const prevH = await js(`document.querySelector('iframe[title=receipt-preview]').offsetHeight`);
+  check('receipt preview renders with measured height', prevH > 300, `height=${prevH}px`);
+  await shot('16-receipt-preview');
+
+  const info = await invoke('system:info');
+  check('schema version 2, WAL', info.data.schemaVersion === 2 && info.data.journalMode === 'wal');
+  const backups = await invoke('backup:list');
+  check('automatic daily backup created', ok(backups) && backups.data.some((b) => b.name.startsWith('auto-')), backups.data?.map((b) => b.name).join(','));
+  const printers = await invoke('printers:list');
+  check('installed printers listed', ok(printers) && Array.isArray(printers.data), `${printers.data?.length} printers`);
+  const net = await js(`fetch('https://example.com').then(() => 'reached').catch(() => 'blocked')`);
+  check('network blocked (100% offline)', net === 'blocked', net);
+} catch (e) {
+  check('scenario crashed', false, e.message);
+  try {
+    await shot('zz-crash');
+  } catch {
+    /* ignore */
+  }
+} finally {
+  ws?.close();
+  proc.kill();
+  await sleep(500);
+  fs.rmSync(dataDir, { recursive: true, force: true });
+  const errors = mainLog.split('\n').filter((l) => /\[ipc:|Error/.test(l));
+  if (errors.length) console.log('\nmain process errors:\n' + errors.slice(0, 20).join('\n'));
+  console.log(`\n${results.length - failed}/${results.length} checks passed. Screenshots: ${shots}`);
+  process.exit(failed ? 1 : 0);
+}

@@ -1,0 +1,90 @@
+{
+  "name": "shop-pos",
+  "productName": "ShopPOS",
+  "version": "0.1.0",
+  "description": "نقطة بيع وإدارة مخزون أوفلاين — Windows 7+",
+  "private": true,
+  "main": "dist-electron/electron/main.js",
+  "scripts": {
+    "postinstall": "node scripts/ensure-electron.cjs",
+    "dev": "concurrently -k -n vite,electron -c cyan,magenta \"vite\" \"npm:dev:electron\"",
+    "dev:electron": "tsc -p tsconfig.electron.json && wait-on tcp:127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:renderer": "tsc -p tsconfig.json && vite build",
+    "build": "npm run build:renderer && npm run build:electron",
+    "build:win7": "npm run build && electron-builder --win nsis --ia32 && npm run native:dev",
+    "native:dev": "npm rebuild better-sqlite3",
+    "icon": "electron scripts/make-icon.cjs",
+    "smoke": "npm run build:electron && electron . --smoke",
+    "e2e": "npm run build && node scripts/e2e.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json --noEmit"
+  },
+  "build": {
+    "appId": "local.shoppos.app",
+    "productName": "ShopPOS",
+    "electronVersion": "22.3.27",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "**/node_modules/better-sqlite3/**"
+    ],
+    "npmRebuild": true,
+    "buildDependenciesFromSource": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "ia32"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ShopPOS",
+      "artifactName": "ShopPOS-Setup-${version}-win7-${arch}.${ext}"
+    }
+  },
+  "dependencies": {
+    "better-sqlite3": "9.6.0"
+  },
+  "devDependencies": {
+    "@fontsource/cairo": "^5.3.0",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^18.19.130",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@types/react-window": "^1.8.8",
+    "@vitejs/plugin-react": "^4.7.0",
+    "@zxing/browser": "^0.1.5",
+    "@zxing/library": "^0.21.3",
+    "autoprefixer": "^10.7.0",
+    "concurrently": "^9.2.5",
+    "cross-env": "^7.0.3",
+    "electron": "^22.3.27",
+    "electron-builder": "^24.13.3",
+    "lucide-react": "^1.77.0",
+    "postcss": "^8.5.33",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.30.6",
+    "react-window": "^1.8.11",
+    "tailwindcss": "^3.4.19",
+    "typescript": "5.6",
+    "vite": "^5.4.21",
+    "wait-on": "^8.0.5"
+  }
+}

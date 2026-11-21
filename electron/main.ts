@@ -1,0 +1,139 @@
+import { app, BrowserWindow, dialog, session } from 'electron';
+import fs from 'fs';
+import path from 'path';
+import { closeDatabase, openDatabase } from './db';
+import { registerIpc } from './ipc';
+import { autoBackup } from './modules/backup';
+import { runSmoke } from './smoke';
+
+const DEV_URL = process.env.VITE_DEV_SERVER_URL || '';
+const isDev = DEV_URL !== '';
+const isSmoke = process.argv.includes('--smoke');
+// --capture=<file.png> [--route=/path] : render the built UI, save a screenshot, quit (verification aid)
+const captureArg = process.argv.find((a) => a.startsWith('--capture='))?.slice('--capture='.length) ?? '';
+const routeArg = process.argv.find((a) => a.startsWith('--route='))?.slice('--route='.length) ?? '';
+
+// Unpackaged runs (dev, tests) never touch the real shop database.
+// SHOPPOS_USER_DATA points any build (dev or installed) at another data folder (tests, portable use).
+if (process.env.SHOPPOS_USER_DATA) {
+  app.setPath('userData', process.env.SHOPPOS_USER_DATA);
+} else if (!app.isPackaged) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'ShopPOS-dev'));
+}
+
+// Old Windows 7 GPU drivers sometimes give a blank/black window → launch with --disable-gpu.
+if (process.argv.includes('--disable-gpu')) app.disableHardwareAcceleration();
+
+let win: BrowserWindow | null = null;
+
+function dbPath(): string {
+  return path.join(app.getPath('userData'), 'data', 'shop.db');
+}
+
+/** 100% offline: block every network request except the Vite dev server in dev. */
+function lockDownSession(): void {
+  const ses = session.defaultSession;
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (details, cb) => {
+    const allowed = isDev && /^(https?|wss?):\/\/(127\.0\.0\.1|localhost):5173\//.test(details.url);
+    cb({ cancel: !allowed });
+  });
+  // Camera allowed (barcode scanning). Everything else denied.
+  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'));
+  ses.setPermissionCheckHandler((_wc, permission) => permission === 'media');
+}
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1366,
+    height: 768,
+    minWidth: 1024,
+    minHeight: 640,
+    show: false,
+    title: 'نقطة البيع',
+    backgroundColor: '#f1f5f9',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+  win.setMenu(null);
+
+  win.once('ready-to-show', () => {
+    win?.maximize();
+    win?.show();
+  });
+
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!(isDev && url.startsWith(DEV_URL))) e.preventDefault();
+  });
+  win.webContents.on('before-input-event', (_e, input) => {
+    if (input.type !== 'keyDown') return;
+    if (!app.isPackaged && input.key === 'F12') win?.webContents.toggleDevTools();
+    if (input.control && input.shift && input.key.toLowerCase() === 'i' && app.isPackaged) _e.preventDefault();
+  });
+
+  if (isDev) {
+    void win.loadURL(DEV_URL);
+  } else {
+    void win.loadFile(path.join(__dirname, '../../dist/index.html'), routeArg ? { hash: routeArg } : undefined);
+  }
+
+  if (captureArg) {
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        const img = await win!.webContents.capturePage();
+        fs.writeFileSync(captureArg, img.toPNG());
+        app.quit();
+      }, 1500);
+    });
+  }
+
+  win.on('closed', () => {
+    win = null;
+  });
+}
+
+async function boot(): Promise<void> {
+  await app.whenReady();
+
+  if (isSmoke) {
+    const code = runSmoke();
+    app.exit(code);
+    return;
+  }
+
+  try {
+    openDatabase(dbPath());
+  } catch (err) {
+    dialog.showErrorBox(
+      'خطأ في قاعدة البيانات',
+      `تعذّر فتح قاعدة البيانات:\n${dbPath()}\n\n${err instanceof Error ? err.message : String(err)}`,
+    );
+    app.exit(1);
+    return;
+  }
+
+  lockDownSession();
+  registerIpc({ isDev });
+  createWindow();
+  setTimeout(() => void autoBackup(), 5000);
+}
+
+if (!isSmoke && !app.requestSingleInstanceLock()) {
+  // Second launch: focus the running window instead (avoids two writers on one DB).
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+  app.on('window-all-closed', () => app.quit());
+  app.on('will-quit', () => closeDatabase());
+  void boot();
+}
