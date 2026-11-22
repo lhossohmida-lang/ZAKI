@@ -1,7 +1,7 @@
 {
   "name": "shop-pos",
   "productName": "ShopPOS",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "نقطة بيع وإدارة مخزون أوفلاين — Windows 7+",
   "private": true,
   "main": "dist-electron/electron/main.js",
@@ -39,6 +39,7 @@
     "npmRebuild": true,
     "buildDependenciesFromSource": false,
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -54,7 +55,10 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "ShopPOS",
+      "shortcutName": "shop",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
       "artifactName": "ShopPOS-Setup-${version}-win7-${arch}.${ext}"
     }
   },

@@ -138,7 +138,7 @@ export function POS() {
       setQ('');
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const text = q.trim();
+      const text = e.currentTarget.value.trim(); // DOM value: the scanner guard may have just fixed it
       if (!text) return;
       // qty*code shortcut: "3*6130000001" adds 3
       const m = /^(\d+(?:\.\d+)?)\*(.+)$/.exec(text);

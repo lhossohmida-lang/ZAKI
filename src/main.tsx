@@ -6,6 +6,10 @@ import '@fontsource/cairo/600.css';
 import '@fontsource/cairo/700.css';
 import './index.css';
 import App from './App';
+import { installScannerGuard } from './lib/scanner';
+
+// Barcode scanners must work whatever the Windows keyboard layout (FR / AR / EN).
+installScannerGuard();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -19,7 +19,9 @@ const WORKER = { username: 'worker1', password: 'w1234' };
 // E2E_EXE=release/win-ia32-unpacked/ShopPOS.exe tests the packaged build instead of dev Electron
 const exe = process.env.E2E_EXE ? path.resolve(root, process.env.E2E_EXE) : null;
 const electron = exe ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-const proc = spawn(electron, exe ? [`--remote-debugging-port=${PORT}`] : ['.', `--remote-debugging-port=${PORT}`], {
+// keep painting even when the window is covered by other windows (else screenshots never come)
+const chromiumFlags = [`--remote-debugging-port=${PORT}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
+const proc = spawn(electron, exe ? chromiumFlags : ['.', ...chromiumFlags], {
   cwd: root,
   env: { ...process.env, SHOPPOS_USER_DATA: dataDir, VITE_DEV_SERVER_URL: '' },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -65,10 +67,20 @@ async function connect() {
   }
   throw new Error('could not connect to Electron page');
 }
-function send(method, params = {}) {
+function send(method, params = {}, timeoutMs = 30000) {
   const id = ++seq;
   ws.send(JSON.stringify({ id, method, params }));
-  return new Promise((res, rej) => pending.set(id, (m) => (m.error ? rej(new Error(m.error.message)) : res(m.result))));
+  return new Promise((res, rej) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      rej(new Error(`CDP ${method} got no answer in ${timeoutMs} ms ${params.expression ? '— ' + String(params.expression).slice(0, 120) : ''}`));
+    }, timeoutMs);
+    pending.set(id, (m) => {
+      clearTimeout(timer);
+      if (m.error) rej(new Error(m.error.message));
+      else res(m.result);
+    });
+  });
 }
 async function js(expression) {
   const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -87,8 +99,12 @@ async function waitFor(expr, timeout = 8000, label = expr) {
 const hasText = (t) => `document.body.innerText.includes(${JSON.stringify(t)})`;
 async function shot(name) {
   await sleep(350);
-  const r = await send('Page.captureScreenshot', { format: 'png' });
-  fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(r.data, 'base64'));
+  try {
+    const r = await send('Page.captureScreenshot', { format: 'png' }, 10000);
+    fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(r.data, 'base64'));
+  } catch (e) {
+    console.log(`  (screenshot ${name} skipped: ${e.message})`); // screenshots are evidence, not checks
+  }
 }
 async function key(k, code, vk) {
   // Enter must carry text '\r' or Chromium won't do implicit form submission
@@ -97,6 +113,25 @@ async function key(k, code, vk) {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
 }
 const typeText = (text) => send('Input.insertText', { text });
+
+// A USB scanner set for a US keyboard presses physical keys; Windows turns them into
+// characters with the ACTIVE layout. Each stroke = physical key code + what the layout typed.
+async function pressStroke(s) {
+  const mod = s.shift ? 8 : 0;
+  if (s.shift) await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, modifiers: 8 });
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: s.key, code: s.code, text: s.key, unmodifiedText: s.key, windowsVirtualKeyCode: s.vk, modifiers: mod });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: s.key, code: s.code, windowsVirtualKeyCode: s.vk, modifiers: mod });
+  if (s.shift) await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 });
+}
+async function scanKeys(strokes) {
+  for (const s of strokes) await pressStroke(s);
+  await key('Enter', 'Enter', 13);
+}
+// French AZERTY number row without Shift: keys 0…9 type à & é " ' ( - è _ ç
+const AZERTY_DIGITS = ['à', '&', 'é', '"', "'", '(', '-', 'è', '_', 'ç'];
+const azerty = (digits) => [...digits].map((d) => ({ key: AZERTY_DIGITS[+d], code: `Digit${d}`, vk: 48 + +d }));
+const cartQty = (name) =>
+  js(`[...document.querySelectorAll('[data-test=cart] > div')].find((d) => d.innerText.includes(${JSON.stringify(name)}))?.querySelector('input')?.value ?? null`);
 const HELPERS = `
 window.__t = {
   set(sel, v) {
@@ -204,6 +239,54 @@ try {
   const sales = await invoke('sales:list', {});
   const sale1 = sales.data.rows[0];
   check('sale recorded with change 190', sale1 && sale1.total === 310 && sale1.changeGiven === 190, JSON.stringify(sale1 && { t: sale1.total, c: sale1.changeGiven }));
+
+  // barcode scanner (US setting) while Windows uses a French AZERTY / Arabic layout
+  await invoke('products:save', { name: 'منتج بحروف', category: '', type: 'unit', barcodes: ['SKU7A'], unitsPerCarton: 1, cartonPrice: 0, purchasePrice: 5, sellingPrice: 9, initialStock: 10, minStock: 0, expiry: null, isQuick: false });
+  const searchSel = `input[placeholder^="ابحث بالاسم"]`;
+  await js(`document.querySelector('${searchSel}').focus()`);
+  await scanKeys(azerty('6130001000017'));
+  await waitFor(`document.querySelector('[data-test=cart]').innerText.includes('حليب')`);
+  check('AZERTY: scan into search box adds product (&é"\'( decoded to digits)', (await cartQty('حليب')) === '1');
+  await js(`document.querySelector('[data-test=cart] > div input').focus()`); // quantity box (like F2)
+  await scanKeys(azerty('6130001000017'));
+  await waitFor(`${JSON.stringify('2')} === [...document.querySelectorAll('[data-test=cart] > div')].find((d) => d.innerText.includes('حليب'))?.querySelector('input')?.value`);
+  check('AZERTY: scan while in quantity box adds item instead of typing a huge quantity', (await cartQty('حليب')) === '2');
+  await js(`document.activeElement.blur()`);
+  await scanKeys(azerty('6130001000017'));
+  await waitFor(`'3' === [...document.querySelectorAll('[data-test=cart] > div')].find((d) => d.innerText.includes('حليب'))?.querySelector('input')?.value`);
+  check('AZERTY: scan with no text box focused adds product', true);
+  await js(`document.querySelector('${searchSel}').focus()`);
+  // Arabic (101) layout: letter keys type Arabic, Shift+letter types diacritics
+  await scanKeys([
+    { key: 'ٍ', code: 'KeyS', vk: 83, shift: true },
+    { key: '؛', code: 'KeyK', vk: 75, shift: true },
+    { key: '‘', code: 'KeyU', vk: 85, shift: true },
+    { key: '7', code: 'Digit7', vk: 55 },
+    { key: 'ِ', code: 'KeyA', vk: 65, shift: true },
+  ]);
+  await waitFor(`document.querySelector('[data-test=cart]').innerText.includes('منتج بحروف')`);
+  check('Arabic layout: letters barcode SKU7A decoded and added', true);
+  // a human typing Arabic at normal speed must NOT be converted
+  await js(`document.querySelector('${searchSel}').focus()`);
+  for (const s of [
+    { key: 'ح', code: 'KeyP', vk: 80 },
+    { key: 'ل', code: 'KeyG', vk: 71 },
+    { key: 'ي', code: 'KeyD', vk: 68 },
+    { key: 'ب', code: 'KeyF', vk: 70 },
+  ]) {
+    await pressStroke(s);
+    await sleep(130);
+  }
+  const typed = await js(`document.querySelector('${searchSel}').value`);
+  await sleep(400);
+  await key('Enter', 'Enter', 13);
+  await waitFor(`'4' === [...document.querySelectorAll('[data-test=cart] > div')].find((d) => d.innerText.includes('حليب'))?.querySelector('input')?.value`);
+  check('normal Arabic typing untouched (search "حليب" + Enter)', typed === 'حليب', `typed="${typed}"`);
+  await shot('06b-pos-scanner');
+  await js(`__t.clickText('إفراغ')`);
+  await waitFor(`!!document.querySelector('[role=dialog]')`);
+  await js(`[...document.querySelectorAll('[role=dialog] button')].find((b) => b.innerText.trim() === 'إفراغ').click()`);
+  await waitFor(hasText('السلة فارغة'));
 
   // credit sale + limit + payment
   const cust = await invoke('customers:save', { name: 'محمد بن علي', phone: '0550000000', note: '', creditLimit: 500 });

@@ -216,7 +216,7 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    addBarcode();
+                    addBarcode(e.currentTarget.value);
                   }
                 }}
                 placeholder="امسح أو اكتب ثم Enter"

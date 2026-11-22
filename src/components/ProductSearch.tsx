@@ -48,7 +48,8 @@ export function ProductSearch({ onPick, placeholder = 'ابحث عن منتج أ
           else if (e.key === 'ArrowUp') (e.preventDefault(), setHi((h) => Math.max(h - 1, 0)));
           else if (e.key === 'Enter') {
             e.preventDefault();
-            const byCode = q.trim() ? await api('products:byBarcode', { barcode: q.trim() }).catch(() => null) : null;
+            const text = e.currentTarget.value.trim(); // DOM value: the scanner guard may have just fixed it
+            const byCode = text ? await api('products:byBarcode', { barcode: text }).catch(() => null) : null;
             if (byCode) pick(byCode);
             else if (rows[hi]) pick(rows[hi]);
           }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Page } from '../../shared/types';
 import { errMsg } from './api';
+import { SCAN_EVENT } from './scanner';
 
 export function useDebounced<T>(value: T, ms = 200): T {
   const [v, setV] = useState(value);
@@ -122,32 +123,15 @@ export function useHotkeys(map: Record<string, (e: KeyboardEvent) => void>) {
 }
 
 /**
- * USB barcode scanners type very fast then press Enter. Capture that when focus is
- * NOT in a text field (inside inputs the input's own Enter handler deals with it).
+ * Scans made while focus is NOT in a text box (or is in a price/quantity box).
+ * Detection + keyboard-layout fix live in lib/scanner.ts (installed once in main.tsx).
  */
 export function useBarcodeScanner(onScan: (code: string) => void) {
   const cb = useRef(onScan);
   cb.current = onScan;
   useEffect(() => {
-    let buf = '';
-    let last = 0;
-    const h = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      const now = Date.now();
-      if (now - last > 60) buf = '';
-      last = now;
-      if (e.key === 'Enter') {
-        if (buf.length >= 4) {
-          e.preventDefault();
-          cb.current(buf);
-        }
-        buf = '';
-      } else if (e.key.length === 1) {
-        buf += e.key;
-      }
-    };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
+    const h = (e: Event) => cb.current((e as CustomEvent<string>).detail);
+    window.addEventListener(SCAN_EVENT, h);
+    return () => window.removeEventListener(SCAN_EVENT, h);
   }, []);
 }
