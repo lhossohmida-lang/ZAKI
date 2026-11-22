@@ -157,7 +157,7 @@ export function PageHeader({ title, sub, actions, icon }: { title: string; sub?:
   return (
     <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-3">
-        {icon && <div className="grid h-10 w-10 place-items-center rounded-lg bg-brand-50 text-brand-600">{icon}</div>}
+        {icon && <div className="clay-bubble h-12 w-12 bg-clay-mint text-brand-700">{icon}</div>}
         <div>
           <h1 className="text-xl font-bold">{title}</h1>
           {sub && <p className="text-sm text-slate-500">{sub}</p>}
@@ -170,16 +170,16 @@ export function PageHeader({ title, sub, actions, icon }: { title: string; sub?:
 
 export function StatCard({ label, value, sub, tone = 'slate', icon }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'slate' | 'green' | 'red' | 'amber' | 'brand' | 'blue'; icon?: ReactNode }) {
   const tones: Record<string, string> = {
-    slate: 'bg-slate-100 text-slate-600',
-    green: 'bg-emerald-50 text-emerald-600',
-    red: 'bg-red-50 text-red-600',
-    amber: 'bg-amber-50 text-amber-600',
-    brand: 'bg-brand-50 text-brand-600',
-    blue: 'bg-sky-50 text-sky-600',
+    slate: 'bg-clay-lavender text-violet-800',
+    green: 'bg-clay-peach text-orange-800',
+    red: 'bg-clay-coral text-red-800',
+    amber: 'bg-clay-butter text-amber-800',
+    brand: 'bg-clay-mint text-brand-800',
+    blue: 'bg-clay-sky text-sky-800',
   };
   return (
-    <div className="card flex items-center gap-3 p-4">
-      {icon && <div className={cx('grid h-11 w-11 shrink-0 place-items-center rounded-lg', tones[tone])}>{icon}</div>}
+    <div className="card flex items-center gap-4 p-5">
+      {icon && <div className={cx('clay-bubble h-14 w-14', tones[tone])}>{icon}</div>}
       <div className="min-w-0">
         <div className="text-xs font-semibold text-slate-500">{label}</div>
         <div className="truncate text-lg font-bold">{value}</div>
@@ -191,19 +191,19 @@ export function StatCard({ label, value, sub, tone = 'slate', icon }: { label: s
 
 export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { value: T; label: ReactNode; count?: number }[] }) {
   return (
-    <div className="flex flex-wrap gap-1 rounded-lg bg-slate-200/60 p-1">
+    <div className="clay-inset flex flex-wrap gap-1 p-1.5">
       {items.map((it) => (
         <button
           key={it.value}
           type="button"
           onClick={() => onChange(it.value)}
           className={cx(
-            'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold transition',
-            value === it.value ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600 hover:text-slate-800',
+            'flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-bold transition',
+            value === it.value ? 'bg-clay-surface text-brand-700 shadow-clay-sm' : 'text-slate-500 hover:text-slate-800',
           )}
         >
           {it.label}
-          {it.count != null && <span className={cx('badge', value === it.value ? 'bg-brand-50 text-brand-700' : 'bg-slate-300/60')}>{it.count}</span>}
+          {it.count != null && <span className={cx('badge', value === it.value ? 'bg-clay-mint text-brand-800' : 'bg-clay-surface text-slate-600')}>{it.count}</span>}
         </button>
       ))}
     </div>
@@ -279,5 +279,5 @@ export function initialRange(p: RangePreset = 'today') {
 
 export function ErrorBox({ text }: { text: string }) {
   if (!text) return null;
-  return <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{text}</div>;
+  return <div className="mb-3 rounded-2xl bg-clay-coral px-4 py-2.5 text-sm font-semibold text-red-900 shadow-clay-sm">{text}</div>;
 }

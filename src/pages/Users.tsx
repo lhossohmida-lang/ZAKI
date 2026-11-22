@@ -25,8 +25,8 @@ export function PermissionPicker({ value, onChange, disabled }: { value: Permiss
         </div>
       )}
       {groups.map((g) => (
-        <fieldset key={g} className="rounded-lg border border-slate-200 p-3">
-          <legend className="px-1 text-xs font-bold text-slate-500">{g}</legend>
+        <fieldset key={g} className="clay-inset rounded-3xl px-4 pb-3 pt-1">
+          <legend className="badge mb-2 bg-clay-surface text-slate-600">{g}</legend>
           <div className="grid grid-cols-2 gap-2">
             {PERMISSIONS.filter((p) => p.group === g).map((p) => (
               <label key={p.key} className={cx('flex items-center gap-2 text-sm', disabled ? 'opacity-60' : 'cursor-pointer')}>
@@ -123,7 +123,7 @@ function UserForm({ open, user, onClose, onSaved }: { open: boolean; user: UserR
                 ['admin', 'مدير', 'كل الصلاحيات + إدارة المستخدمين'],
               ] as const
             ).map(([r, t, d]) => (
-              <button type="button" key={r} onClick={() => setF({ ...f, role: r })} className={cx('flex-1 rounded-lg border-2 p-3 text-right', f.role === r ? 'border-brand-500 bg-brand-50' : 'border-slate-200')}>
+              <button type="button" key={r} onClick={() => setF({ ...f, role: r })} className={cx('flex-1 rounded-2xl p-3 text-right shadow-clay-sm transition', f.role === r ? 'bg-clay-mint ring-2 ring-brand-400/60' : 'bg-clay-surface')}>
                 <div className="font-bold">{t}</div>
                 <div className="text-xs text-slate-500">{d}</div>
               </button>

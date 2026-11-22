@@ -17,12 +17,17 @@ const readLast = () => {
 function Shell({ children }: { children: React.ReactNode }) {
   const { shop } = useShop();
   return (
-    <div className="flex h-full items-center justify-center bg-gradient-to-br from-brand-800 via-brand-900 to-slate-900 p-6">
-      <div className="flex w-full max-w-4xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div className="hidden w-5/12 flex-col justify-between bg-brand-700 p-8 text-white md:flex">
+    <div className="relative flex h-full items-center justify-center overflow-hidden p-6">
+      {/* floating clay decorations */}
+      <div className="clay-bubble pointer-events-none absolute right-[8%] top-[10%] h-24 w-24 rounded-full bg-clay-butter" />
+      <div className="clay-bubble pointer-events-none absolute bottom-[12%] left-[7%] h-32 w-32 rounded-full bg-clay-lavender" />
+      <div className="clay-bubble pointer-events-none absolute left-[18%] top-[14%] h-14 w-14 rounded-full bg-clay-peach" />
+      <div className="clay-bubble pointer-events-none absolute bottom-[8%] right-[20%] h-16 w-16 rounded-[22px] bg-clay-mint" />
+      <div className="relative flex w-full max-w-4xl gap-3 rounded-[36px] bg-clay-surface p-3 shadow-clay-lg">
+        <div className="clay-teal hidden w-5/12 flex-col justify-between rounded-[28px] p-8 text-white md:flex">
           <div>
-            <div className="mb-6 grid h-14 w-14 place-items-center rounded-xl bg-white/15">
-              <Store size={30} />
+            <div className="clay-bubble mb-6 h-16 w-16 rounded-3xl bg-clay-mint text-brand-800">
+              <Store size={32} />
             </div>
             <h1 className="text-3xl font-bold leading-tight">{shop.name}</h1>
             <p className="mt-2 text-brand-100">نقطة البيع وإدارة المخزون</p>
@@ -31,7 +36,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <WifiOff size={16} /> يعمل بدون إنترنت — بياناتك على هذا الجهاز فقط
           </div>
         </div>
-        <div className="flex-1 p-8 md:p-10">{children}</div>
+        <div className="flex-1 p-7 md:p-9">{children}</div>
       </div>
     </div>
   );
@@ -74,7 +79,7 @@ export function LoginScreen() {
         <Field label="كلمة المرور">
           <PasswordInput name="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus={!!username} autoComplete="current-password" />
         </Field>
-        {error && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" data-test="login-error">{error}</div>}
+        {error && <div className="rounded-2xl bg-clay-coral px-4 py-2.5 text-sm font-semibold text-red-900 shadow-clay-sm" data-test="login-error">{error}</div>}
         <button type="submit" className="btn btn-primary w-full py-3 text-base" disabled={busy || !username || !password}>
           {busy ? <Spinner /> : <LogIn size={18} />} دخول
         </button>
@@ -123,7 +128,7 @@ export function SetupScreen() {
             <PasswordInput name="confirm" value={f.confirm} onChange={set('confirm')} />
           </Field>
         </div>
-        {error && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+        {error && <div className="rounded-2xl bg-clay-coral px-4 py-2.5 text-sm font-semibold text-red-900 shadow-clay-sm">{error}</div>}
         <button type="submit" className="btn btn-primary w-full py-3 text-base" disabled={busy || !f.fullName || !f.username || !f.password}>
           {busy ? <Spinner /> : <UserPlus size={18} />} إنشاء الحساب والدخول
         </button>

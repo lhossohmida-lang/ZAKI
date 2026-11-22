@@ -160,7 +160,7 @@ function CustomerPanel({ customer, onChanged, onEdit, onDeleted }: { customer: C
         <Field label="ملاحظة" className="min-w-[160px] flex-1">
           <Input value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
-        <button className={cx('btn', adjustMode ? 'bg-amber-500 text-white hover:bg-amber-600' : 'btn-primary')} disabled={busy || !amount} data-test="pay-debt">
+        <button className={cx('btn', adjustMode ? 'btn-butter' : 'btn-primary')} disabled={busy || !amount} data-test="pay-debt">
           {adjustMode ? <Scale size={15} /> : <Wallet size={15} />} {adjustMode ? 'تسوية' : 'تسجيل دفعة'}
         </button>
         {customer.totalDebt > 0 && !adjustMode && (

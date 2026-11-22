@@ -248,7 +248,7 @@ export function ReceiptEditor({ paperWidthMm, bottomFeedMm }: { paperWidthMm: nu
             القالب مصمم لورق {tpl.paperWidthMm}mm بينما الطابعة مضبوطة على {paperWidthMm}mm — اضغط «افتراضي» لإعادة التصميم على المقاس الجديد.
           </div>
         )}
-        <div className="min-h-0 flex-1 overflow-auto rounded-xl bg-slate-200 p-6" onMouseDown={() => setSel(null)}>
+        <div className="clay-inset min-h-0 flex-1 overflow-auto rounded-clay p-6" onMouseDown={() => setSel(null)}>
           <div style={{ width: W * zoom, height: H * zoom }} className="mx-auto">
             <div
               dir="rtl"

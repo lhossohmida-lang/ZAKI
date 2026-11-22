@@ -60,22 +60,28 @@ export function Dashboard() {
       </div>
 
       <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
-        <Link to="/inventory?f=low" className="card flex items-center gap-3 p-4 hover:border-amber-300">
-          <AlertTriangle className="text-amber-500" />
+        <Link to="/inventory?f=low" className="card flex items-center gap-4 p-4 transition hover:-translate-y-0.5">
+          <span className="clay-bubble h-12 w-12 bg-clay-butter text-amber-700">
+            <AlertTriangle size={22} />
+          </span>
           <div>
             <div className="text-lg font-bold">{d.lowStock}</div>
             <div className="text-xs text-slate-500">مخزون منخفض</div>
           </div>
         </Link>
-        <Link to="/inventory?f=out" className="card flex items-center gap-3 p-4 hover:border-red-300">
-          <PackageX className="text-red-500" />
+        <Link to="/inventory?f=out" className="card flex items-center gap-4 p-4 transition hover:-translate-y-0.5">
+          <span className="clay-bubble h-12 w-12 bg-clay-coral text-red-700">
+            <PackageX size={22} />
+          </span>
           <div>
             <div className="text-lg font-bold">{d.outOfStock}</div>
             <div className="text-xs text-slate-500">نافد</div>
           </div>
         </Link>
-        <Link to="/inventory?f=expiring" className="card flex items-center gap-3 p-4 hover:border-orange-300">
-          <CalendarClock className="text-orange-500" />
+        <Link to="/inventory?f=expiring" className="card flex items-center gap-4 p-4 transition hover:-translate-y-0.5">
+          <span className="clay-bubble h-12 w-12 bg-clay-peach text-orange-700">
+            <CalendarClock size={22} />
+          </span>
           <div>
             <div className="text-lg font-bold">{d.expiring}</div>
             <div className="text-xs text-slate-500">صلاحية قريبة / منتهية</div>
@@ -91,7 +97,7 @@ export function Dashboard() {
               <div key={x.day} className="flex flex-1 flex-col items-center gap-1">
                 <div className="num text-[11px] font-semibold text-slate-600">{x.total ? amount(x.total) : ''}</div>
                 <div
-                  className={x.total ? 'w-full max-w-[56px] rounded-t-md bg-brand-500/80' : 'w-full max-w-[56px] rounded-t-md bg-slate-200'}
+                  className={x.total ? 'clay-bar w-full max-w-[56px] rounded-2xl' : 'clay-inset w-full max-w-[56px] rounded-2xl'}
                   style={{ height: `${Math.max(3, (x.total / max) * 170)}px` }}
                   title={`${x.salesCount} عملية`}
                 />

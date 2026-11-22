@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ───────────── Claymorphism theme ─────────────
+   Soft inflated clay: big radii, outer drop shadow + inner highlight (top-left)
+   + inner shadow (bottom-right). Pastel palette around the brand teal.
+   Only box-shadow / gradients: fine on Chromium 108 (Electron 22, Windows 7). */
+
 html,
 body,
 #root {
@@ -9,9 +14,14 @@ body,
 }
 
 body {
-  @apply bg-slate-100 font-sans text-slate-800 antialiased;
+  @apply font-sans text-slate-800 antialiased;
   margin: 0;
   overflow: hidden; /* app shell scrolls inside panels, never the page */
+  background:
+    radial-gradient(1100px 600px at 100% 0%, #dcf2ec 0%, transparent 60%),
+    radial-gradient(900px 520px at 0% 100%, #fde4d8 0%, transparent 55%),
+    radial-gradient(700px 400px at 45% 55%, #f4efff 0%, transparent 60%),
+    #efeae2;
 }
 
 /* POS feel: UI chrome not selectable, inputs/tables are */
@@ -26,12 +36,22 @@ label {
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  @apply rounded-full bg-slate-300;
+  border-radius: 999px;
   border: 2px solid transparent;
-  background-clip: padding-box;
+  background: #d6ccbd padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  @apply bg-slate-400;
+  background: #c4b8a5 padding-box;
+}
+
+/* thin light scrollbar inside the teal sidebar */
+.nav-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.nav-scroll::-webkit-scrollbar-thumb,
+.nav-scroll::-webkit-scrollbar-thumb:hover {
+  border: 0;
+  background: rgba(255, 255, 255, 0.22);
 }
 
 /* numbers, codes, paths always LTR inside RTL text */
@@ -51,10 +71,66 @@ input[type='number']::-webkit-outer-spin-button {
   margin: 0;
 }
 
+/* clay checkboxes & radios (pressed-in pit → puffy teal when checked) */
+input[type='checkbox'],
+input[type='radio'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  flex-shrink: 0;
+  margin: 0;
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  border-radius: 0.45rem;
+  background: #ebe4d9;
+  box-shadow: inset 2px 2px 4px rgba(140, 118, 90, 0.32), inset -2px -2px 4px rgba(255, 255, 255, 0.9);
+  transition: background 0.15s, box-shadow 0.15s;
+}
+input[type='radio'] {
+  border-radius: 999px;
+}
+input[type='checkbox']:checked,
+input[type='radio']:checked {
+  background: linear-gradient(145deg, #3fae9f, #1f6f66);
+  box-shadow: 2px 3px 6px rgba(20, 80, 74, 0.3), inset -2px -2px 4px rgba(0, 0, 0, 0.18), inset 2px 2px 4px rgba(255, 255, 255, 0.35);
+}
+input[type='checkbox']:checked::after {
+  content: '';
+  width: 0.55rem;
+  height: 0.3rem;
+  border: solid #fff;
+  border-width: 0 0 2.5px 2.5px;
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+input[type='radio']:checked::after {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: #fff;
+}
+input[type='checkbox']:disabled,
+input[type='radio']:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
   }
   to {
     opacity: 1;
@@ -63,37 +139,88 @@ input[type='number']::-webkit-outer-spin-button {
 }
 
 @layer components {
-  .card {
-    @apply rounded-xl border border-slate-200 bg-white shadow-sm;
+  /* surfaces */
+  .clay {
+    @apply rounded-clay bg-clay-surface shadow-clay;
   }
+  .clay-sm {
+    @apply rounded-2xl bg-clay-surface shadow-clay-sm;
+  }
+  .clay-inset {
+    @apply rounded-2xl bg-clay-sunken shadow-clay-inset;
+  }
+  .clay-dark {
+    @apply rounded-3xl text-white;
+    background: linear-gradient(145deg, #3b4a5e, #111827);
+    box-shadow: 10px 12px 24px rgba(15, 23, 42, 0.32), inset -5px -6px 10px rgba(0, 0, 0, 0.35), inset 5px 5px 10px rgba(255, 255, 255, 0.14);
+  }
+  .clay-teal {
+    background: linear-gradient(160deg, #2f8f82 0%, #1f625b 55%, #1b4a45 100%);
+    box-shadow: 12px 14px 30px rgba(20, 70, 65, 0.32), inset -6px -8px 14px rgba(0, 0, 0, 0.22), inset 6px 6px 14px rgba(255, 255, 255, 0.2);
+  }
+  .clay-bar {
+    background: linear-gradient(180deg, #5cc2b3, #22796f);
+    box-shadow: 4px 6px 12px rgba(20, 80, 74, 0.25), inset -3px -4px 7px rgba(0, 0, 0, 0.15), inset 3px 3px 6px rgba(255, 255, 255, 0.45);
+  }
+  .clay-bubble {
+    @apply grid shrink-0 place-items-center rounded-2xl shadow-clay-sm;
+  }
+  .card {
+    @apply rounded-clay bg-clay-surface shadow-clay;
+  }
+
+  /* buttons: raised, pillowy, press in on click */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-2xl px-4 py-2 text-sm font-bold transition duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/50 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+  .btn:not(:disabled):active {
+    transform: translateY(1px);
+    @apply shadow-clay-pressed;
   }
   .btn-sm {
-    @apply px-2.5 py-1.5 text-xs;
+    @apply rounded-xl px-2.5 py-1.5 text-xs;
   }
   .btn-primary {
-    @apply bg-brand-600 text-white hover:bg-brand-700;
+    @apply text-white shadow-clay-btn;
+    background: linear-gradient(145deg, #45b4a4, #1f6f66);
   }
   .btn-danger {
-    @apply bg-red-600 text-white hover:bg-red-700;
+    @apply text-white shadow-clay-btn;
+    background: linear-gradient(145deg, #ff9a8b, #e0564c);
+  }
+  .btn-butter {
+    @apply text-amber-950 shadow-clay-btn;
+    background: linear-gradient(145deg, #ffe592, #f3bb3d);
   }
   .btn-outline {
-    @apply border border-slate-300 bg-white text-slate-700 hover:bg-slate-50;
+    @apply bg-clay-surface text-slate-700 shadow-clay-sm;
   }
   .btn-ghost {
-    @apply text-slate-600 hover:bg-slate-100;
+    @apply text-slate-600;
   }
+  .btn-ghost:not(:disabled):hover {
+    @apply bg-clay-surface shadow-clay-sm;
+  }
+
+  /* inputs are pressed into the clay */
   .input {
-    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:bg-slate-100 disabled:text-slate-500;
+    @apply w-full rounded-2xl border-0 bg-clay-sunken px-3.5 py-2.5 text-sm shadow-clay-inset outline-none transition placeholder:text-slate-400 focus:bg-[#f3eee6] focus:ring-2 focus:ring-brand-400/40 disabled:opacity-60;
   }
   .label {
-    @apply mb-1 block text-xs font-semibold text-slate-600;
+    @apply mb-1.5 block text-xs font-bold text-slate-600;
   }
   .badge {
-    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold;
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold;
+    box-shadow: inset 1px 1px 2px rgba(255, 255, 255, 0.85), inset -1px -1px 2px rgba(0, 0, 0, 0.07), 1px 2px 4px rgba(140, 118, 90, 0.16);
   }
   .kbd {
-    @apply rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-600;
+    @apply rounded-lg bg-clay-surface px-1.5 py-0.5 font-mono text-[10px] text-slate-600 shadow-clay-sm;
+  }
+  .nav-active {
+    @apply bg-clay-mint font-bold text-brand-900;
+    box-shadow: 4px 5px 10px rgba(0, 0, 0, 0.2), inset -2px -3px 6px rgba(31, 98, 91, 0.2), inset 2px 2px 5px rgba(255, 255, 255, 0.85);
   }
 }

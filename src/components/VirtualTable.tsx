@@ -51,9 +51,9 @@ const Row = memo(function Row({ index, style, data }: ListChildComponentProps<It
       style={{ ...style, gridTemplateColumns: data.grid }}
       onClick={data.onRowClick ? () => data.onRowClick!(row) : undefined}
       className={cx(
-        'grid items-center border-b border-slate-100 text-sm',
-        data.onRowClick && 'cursor-pointer hover:bg-brand-50/50',
-        data.selectedKey === key ? 'bg-brand-50' : index % 2 === 1 && 'bg-slate-50/50',
+        'grid items-center border-b border-slate-100/80 text-sm transition-colors',
+        data.onRowClick && 'cursor-pointer hover:bg-clay-mint/40',
+        data.selectedKey === key ? 'bg-clay-mint/70' : index % 2 === 1 && 'bg-white/45',
       )}
     >
       {data.columns.map((c) => (
@@ -97,14 +97,14 @@ export function VirtualTable<T>({
 
   return (
     <div className="card flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="grid border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-500" style={{ gridTemplateColumns: grid }}>
+      <div className="mx-2 mt-2 grid rounded-2xl bg-clay-sunken/70 text-xs font-bold text-slate-500 shadow-clay-inset" style={{ gridTemplateColumns: grid }}>
         {columns.map((c) => (
           <div key={c.key} className={cx('truncate px-3 py-2.5', c.className)}>
             {c.title}
           </div>
         ))}
       </div>
-      <div ref={ref} className="relative min-h-0 flex-1">
+      <div ref={ref} className="relative mx-2 min-h-0 flex-1">
         {error ? (
           <div className="p-4 text-sm text-red-600">{error}</div>
         ) : rows.length === 0 ? (
@@ -134,7 +134,7 @@ export function VirtualTable<T>({
           )
         )}
       </div>
-      {footer && <div className="border-t border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600">{footer}</div>}
+      {footer && <div className="border-t border-slate-200/70 px-5 py-2.5 text-xs font-semibold text-slate-600">{footer}</div>}
     </div>
   );
 }

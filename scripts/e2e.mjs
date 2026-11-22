@@ -324,8 +324,16 @@ try {
   await waitFor(`!!document.querySelector('[data-el=items]')`);
   // drag the "thanks" text 30px down with real mouse events
   await js(`document.querySelector('[data-el=thanks]').scrollIntoView({ block: 'center' })`);
-  await sleep(200);
-  const box = await js(`(() => { const r = document.querySelector('[data-el=thanks]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  // wait until the canvas stops re-laying out (element heights are measured after render)
+  const rectOf = `(() => { const r = document.querySelector('[data-el=thanks]').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`;
+  let box = await js(rectOf);
+  for (let i = 0; i < 10; i++) {
+    await sleep(150);
+    const b2 = await js(rectOf);
+    if (b2.x === box.x && b2.y === box.y) break;
+    box = b2;
+  }
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
   const tplBefore = await invoke('settings:get', { key: 'receipt_template' });
   const yBefore = tplBefore.data.elements.find((e) => e.id === 'thanks').y;
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });

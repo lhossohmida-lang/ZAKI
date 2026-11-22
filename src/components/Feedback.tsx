@@ -61,16 +61,16 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 left-4 z-[100] flex w-96 max-w-[90vw] flex-col gap-2">
+      <div className="pointer-events-none fixed left-1/2 top-4 z-[100] flex w-96 max-w-[90vw] -translate-x-1/2 flex-col gap-2">
         {toasts.map((t) => (
           <div
             key={t.id}
             style={{ animation: 'toast-in .18s ease-out' }}
             className={cx(
-              'pointer-events-auto flex items-start gap-2 rounded-lg border px-4 py-3 text-sm shadow-lg',
-              t.kind === 'success' && 'border-emerald-200 bg-emerald-50 text-emerald-800',
-              t.kind === 'error' && 'border-red-200 bg-red-50 text-red-800',
-              t.kind === 'info' && 'border-sky-200 bg-sky-50 text-sky-800',
+              'pointer-events-auto flex items-start gap-2 rounded-2xl px-4 py-3 text-sm font-semibold shadow-clay',
+              t.kind === 'success' && 'bg-clay-mint text-emerald-900',
+              t.kind === 'error' && 'bg-clay-coral text-red-900',
+              t.kind === 'info' && 'bg-clay-sky text-sky-900',
             )}
             onClick={() => setToasts((x) => x.filter((i) => i.id !== t.id))}
           >

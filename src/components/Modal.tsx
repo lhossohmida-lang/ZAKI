@@ -32,16 +32,21 @@ export function Modal({
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4">
-      <div role="dialog" aria-modal="true" className={cx('card flex max-h-[92vh] w-full flex-col shadow-xl', width)}>
-        <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-[#3b3127]/30 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        style={{ animation: 'pop-in .16s ease-out' }}
+        className={cx('flex max-h-[92vh] w-full flex-col rounded-[32px] bg-clay-surface shadow-clay-lg', width)}
+      >
+        <header className="flex items-center justify-between gap-3 px-6 pb-3 pt-5">
           <h2 className="text-base font-bold">{title}</h2>
-          <button type="button" onClick={onClose} className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" title="إغلاق (Esc)">
-            <X size={18} />
+          <button type="button" onClick={onClose} className="clay-bubble h-8 w-8 rounded-xl bg-clay-surface text-slate-500 hover:text-slate-800" title="إغلاق (Esc)">
+            <X size={16} />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
-        {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 px-5 py-3">{footer}</footer>}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-1">{children}</div>
+        {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/70 px-6 py-4">{footer}</footer>}
       </div>
     </div>
   );

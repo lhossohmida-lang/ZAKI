@@ -21,6 +21,13 @@ interface Line {
 }
 
 const CART_KEY = 'shoppos.cart';
+const TILE_TONES = [
+  'bg-clay-mint text-brand-800',
+  'bg-clay-peach text-orange-800',
+  'bg-clay-butter text-amber-800',
+  'bg-clay-lavender text-violet-800',
+  'bg-clay-sky text-sky-800',
+];
 
 export function POS() {
   const { can } = useAuth();
@@ -253,7 +260,7 @@ export function POS() {
               <p className="text-sm">{dq ? 'لا نتائج' : 'ابحث عن منتج أو امسح الباركود. فعّل «زر سريع» للمنتجات الأكثر بيعاً.'}</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-3 2xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-4 p-1 lg:grid-cols-3 2xl:grid-cols-4">
               {list.map((p, i) => (
                 <button
                   key={p.id}
@@ -262,10 +269,13 @@ export function POS() {
                     searchRef.current?.focus();
                   }}
                   className={cx(
-                    'card flex flex-col items-start gap-1 p-3 text-right transition hover:border-brand-400 hover:shadow',
-                    dq && i === hi && 'border-brand-500 ring-2 ring-brand-500/20',
+                    'card flex flex-col items-start gap-1 rounded-3xl p-4 text-right transition hover:-translate-y-0.5 active:translate-y-0.5 active:shadow-clay-pressed',
+                    dq && i === hi && 'ring-2 ring-brand-400/70',
                   )}
                 >
+                  <span className={cx('clay-bubble mb-1 h-10 w-10 rounded-xl', TILE_TONES[p.id % TILE_TONES.length])}>
+                    <Package size={19} />
+                  </span>
                   <span className="line-clamp-2 text-sm font-semibold leading-snug">{p.name}</span>
                   <span className="num text-base font-bold text-brand-700">{money(p.sellingPrice)}</span>
                   <span className={cx('text-[11px]', p.stock <= 0 ? 'text-red-600' : p.stock <= p.minStock ? 'text-amber-600' : 'text-slate-400')}>
@@ -288,7 +298,7 @@ export function POS() {
       </section>
 
       {/* cart side */}
-      <aside className="flex w-[440px] shrink-0 flex-col border-r border-slate-200 bg-white">
+      <aside className="my-3 me-3 flex w-[440px] shrink-0 flex-col overflow-hidden rounded-clay bg-clay-surface shadow-clay">
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <h2 className="flex items-center gap-2 font-bold">
             <ShoppingCart size={18} /> السلة
@@ -321,7 +331,7 @@ export function POS() {
                   </div>
                   <div className="flex items-center gap-2">
                     <div className="flex items-center">
-                      <button className="btn btn-outline btn-sm rounded-l-none px-2" onClick={() => setLine(i, { qty: numStr(Math.max(0, toNum(l.qty) - 1)) })}>
+                      <button className="btn btn-outline btn-sm h-8 w-8 rounded-full p-0" onClick={() => setLine(i, { qty: numStr(Math.max(0, toNum(l.qty) - 1)) })}>
                         <Minus size={13} />
                       </button>
                       <NumberInput
@@ -329,9 +339,9 @@ export function POS() {
                         value={l.qty}
                         onChange={(v) => setLine(i, { qty: v })}
                         onKeyDown={(e) => e.key === 'Enter' && searchRef.current?.focus()}
-                        className="w-16 rounded-none px-1 py-1 text-center"
+                        className="mx-1 w-14 px-1 py-1 text-center"
                       />
-                      <button className="btn btn-outline btn-sm rounded-r-none px-2" onClick={() => setLine(i, { qty: numStr(toNum(l.qty) + 1) })}>
+                      <button className="btn btn-outline btn-sm h-8 w-8 rounded-full p-0" onClick={() => setLine(i, { qty: numStr(toNum(l.qty) + 1) })}>
                         <Plus size={13} />
                       </button>
                     </div>
@@ -361,7 +371,7 @@ export function POS() {
               <NumberInput ref={discountRef} value={discount} onChange={setDiscount} className="w-32 px-2 py-1" placeholder="0" />
             </div>
           )}
-          <div className="flex items-end justify-between rounded-lg bg-slate-900 px-4 py-3 text-white">
+          <div className="clay-dark flex items-end justify-between px-5 py-4">
             <span className="text-sm">الإجمالي</span>
             <span className="num text-3xl font-bold" data-test="cart-total">
               {money(total)}
@@ -371,12 +381,12 @@ export function POS() {
             <button className="btn btn-primary col-span-1 py-3 text-base" onClick={() => openPay('cash')} disabled={!lines.length} data-test="pay-cash">
               <Banknote size={18} /> نقدي <span className="kbd bg-white/20 text-white">F9</span>
             </button>
-            <button className="btn col-span-1 bg-amber-500 py-3 text-base text-white hover:bg-amber-600" onClick={() => openPay('credit')} disabled={!lines.length || !canCredit}>
+            <button className="btn btn-butter col-span-1 py-3 text-base" onClick={() => openPay('credit')} disabled={!lines.length || !canCredit}>
               <HandCoins size={18} /> كريدي <span className="kbd bg-white/20 text-white">F10</span>
             </button>
           </div>
           {last && (
-            <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+            <div className="flex items-center justify-between rounded-2xl bg-clay-mint px-3 py-2 text-xs text-emerald-900 shadow-clay-sm">
               <span>
                 آخر بيع <b className="num">#{last.receiptNo}</b> — {money(last.total)}
                 {last.changeGiven > 0 && (

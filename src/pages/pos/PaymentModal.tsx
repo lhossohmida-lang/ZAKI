@@ -84,7 +84,7 @@ export function PaymentModal({
         }}
         className="space-y-4"
       >
-        <div className="rounded-xl bg-slate-900 p-4 text-center text-white">
+        <div className="clay-dark p-5 text-center">
           <div className="text-xs text-slate-300">الإجمالي</div>
           <div className="num text-4xl font-bold">{money(total)}</div>
         </div>
@@ -111,13 +111,13 @@ export function PaymentModal({
         </div>
 
         {mode === 'cash' ? (
-          <div className={cx('flex items-center justify-between rounded-lg p-3', cashOk ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>
+          <div className={cx('flex items-center justify-between rounded-2xl p-4 shadow-clay-sm', cashOk ? 'bg-clay-mint text-emerald-900' : 'bg-clay-coral text-red-900')}>
             <span className="font-semibold">{cashOk ? 'الباقي للزبون' : 'المبلغ غير كافٍ'}</span>
             <span className="num text-2xl font-bold">{money(cashOk ? change : total - r)}</span>
           </div>
         ) : (
           customer && (
-            <div className={cx('space-y-1 rounded-lg p-3 text-sm', overLimit ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800')}>
+            <div className={cx('space-y-1 rounded-2xl p-4 text-sm shadow-clay-sm', overLimit ? 'bg-clay-coral text-red-900' : 'bg-clay-peach text-orange-900')}>
               <div className="flex justify-between">
                 <span>يُضاف للدين</span>
                 <b className="num">{money(debt)}</b>

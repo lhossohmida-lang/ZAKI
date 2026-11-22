@@ -168,7 +168,7 @@ export function ProductForm({ open, product, onClose, onSaved }: { open: boolean
                 type="button"
                 key={t}
                 onClick={() => set('type', t)}
-                className={cx('flex items-center gap-3 rounded-lg border-2 p-3 text-right transition', f.type === t ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:border-slate-300')}
+                className={cx('flex items-center gap-3 rounded-2xl p-3 text-right transition shadow-clay-sm', f.type === t ? 'bg-clay-mint ring-2 ring-brand-400/60' : 'bg-clay-surface hover:-translate-y-0.5')}
               >
                 <Icon className={f.type === t ? 'text-brand-600' : 'text-slate-400'} />
                 <div>

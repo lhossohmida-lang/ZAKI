@@ -115,7 +115,7 @@ export default function Cash() {
         }
       />
       <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <div className="card col-span-2 bg-slate-900 p-4 text-white">
+        <div className="clay-dark col-span-2 p-5">
           <div className="text-xs text-slate-300">{st.session ? `مفتوح منذ ${st.session.openedAt} — ${st.session.openedBy}` : 'الصندوق مغلق'}</div>
           <div className="mt-1 text-xs text-slate-300">المبلغ المتوقع في الدرج</div>
           <div className="num text-3xl font-bold">{money(st.expected)}</div>
