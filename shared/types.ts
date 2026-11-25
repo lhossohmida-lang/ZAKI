@@ -68,6 +68,45 @@ export interface ReceiptData {
   paymentMethod: 'cash' | 'credit' | 'mixed';
   customer: { name: string; phone: string; balance: number } | null;
 }
+// ───────────── sticky labels (price tags) ─────────────
+export type LabelElementType = 'name' | 'price' | 'barcode' | 'text' | 'category' | 'expiry' | 'logo' | 'divider';
+export interface LabelElement {
+  id: string;
+  type: LabelElementType;
+  x: number; // px (96 dpi) from the label's left edge
+  y: number;
+  width: number;
+  height: number;
+  text?: string; // text elements; supports {shop.name} {shop.phone} {shop.address}
+  color: string;
+  fontSize: number;
+  bold: boolean;
+  align: 'right' | 'center' | 'left';
+  visible: boolean;
+  imageData?: string; // logo data URL
+  showDigits?: boolean; // barcode: print the code under the bars
+}
+export interface LabelTemplate {
+  version: 1;
+  widthMm: number;
+  heightMm: number;
+  /** label printer ('' = Windows default printer) */
+  deviceName: string;
+  /** after adding a product, ask whether to print its label */
+  askOnCreate: boolean;
+  elements: LabelElement[];
+}
+export interface LabelData {
+  name: string;
+  price: number;
+  barcode: string;
+  category: string;
+  expiry: string | null;
+}
+export interface LabelPrintItem {
+  productId: number;
+  copies: number;
+}
 export interface PrinterInfo {
   name: string;
   displayName: string;

@@ -49,6 +49,9 @@ export interface ApiChannels {
   'auth:setup': C<{ fullName: string; username: string; password: string }, SessionUser>;
   'auth:login': C<{ username: string; password: string }, SessionUser>;
   'auth:logout': C<void, true>;
+  'auth:knownUsers': C<void, { username: string; fullName: string }[]>;
+  /** reply to the "stay signed in?" card shown when closing: true/false = close, null = cancel */
+  'app:closeAnswer': C<{ remember: boolean | null }, true>;
   'auth:changePassword': C<{ current: string; next: string }, true>;
   'users:list': C<void, T.UserRow[]>;
   'users:create': C<T.UserCreateInput, T.UserRow>;
@@ -127,6 +130,8 @@ export interface ApiChannels {
   'print:receipt': C<{ saleId: number }, true>;
   'print:test': C<{ template?: T.ReceiptTemplate | null }, true>;
   'print:html': C<{ html: string; landscape?: boolean }, true>;
+  'print:labels': C<{ items: T.LabelPrintItem[] }, { labels: number }>;
+  'print:labelTest': C<{ template: T.LabelTemplate }, true>;
 
   // backup
   'backup:export': C<void, { path: string } | null>;

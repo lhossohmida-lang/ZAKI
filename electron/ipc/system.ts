@@ -5,7 +5,8 @@ import type { SystemInfo } from '../../shared/ipc';
 import { sanitizePermissions } from '../../shared/permissions';
 import type { PrinterSettings, ReceiptTemplate, ShopSettings } from '../../shared/types';
 import { audit, DEFAULT_PRINTER, DEFAULT_SHOP, getDb, getDbFile, getPrinter, getSetting, getShop, setSetting } from '../db';
-import { currentTemplate } from '../modules/print';
+import { currentLabelTemplate, currentTemplate } from '../modules/print';
+import { cleanLabelTemplate } from './labelTemplate';
 import { AppError, handle } from './registry';
 
 const asStr = (v: unknown, max: number, def = '') => (typeof v === 'string' ? v.trim().slice(0, max) : def);
@@ -126,6 +127,7 @@ export function registerSystemIpc(isDev: boolean): void {
     if (key === 'shop') return getShop();
     if (key === 'printer') return getPrinter();
     if (key === 'receipt_template') return currentTemplate();
+    if (key === 'label_template') return currentLabelTemplate();
     if (key === 'worker_default_permissions') return sanitizePermissions(getSetting(key));
     throw new AppError('VALIDATION', 'إعداد غير معروف');
   });
@@ -141,6 +143,9 @@ export function registerSystemIpc(isDev: boolean): void {
         break;
       case 'receipt_template':
         clean = cleanTemplate(value);
+        break;
+      case 'label_template':
+        clean = cleanLabelTemplate(value);
         break;
       case 'worker_default_permissions':
         if (user!.role !== 'admin') throw new AppError('FORBIDDEN', 'هذه العملية للمدير فقط');

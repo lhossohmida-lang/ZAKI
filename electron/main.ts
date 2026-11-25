@@ -3,6 +3,9 @@ import fs from 'fs';
 import path from 'path';
 import { closeDatabase, openDatabase } from './db';
 import { registerIpc } from './ipc';
+import { handle } from './ipc/registry';
+import { getSession } from './auth/session';
+import { remember, rememberedUserId } from './auth/remember';
 import { autoBackup } from './modules/backup';
 import { runSmoke } from './smoke';
 
@@ -93,8 +96,34 @@ function createWindow(): void {
     });
   }
 
+  // Closing while signed in (and not already remembered): ask in the UI whether to stay signed in.
+  // A second click on × while the card is open closes anyway (UI frozen → never trapped).
+  win.on('close', (e) => {
+    if (closeConfirmed || captureArg) return;
+    const u = getSession();
+    if (!u || rememberedUserId() === u.id || closePromptOpen) return;
+    e.preventDefault();
+    closePromptOpen = true;
+    win?.webContents.send('app:closeRequest');
+  });
+
   win.on('closed', () => {
     win = null;
+  });
+}
+
+let closeConfirmed = false;
+let closePromptOpen = false;
+
+function registerCloseAnswer(): void {
+  handle<{ remember: boolean | null }, true>('app:closeAnswer', { auth: false }, (a) => {
+    closePromptOpen = false;
+    if (a?.remember == null) return true; // cancelled: keep working
+    const u = getSession();
+    if (a.remember && u) remember(u.id);
+    closeConfirmed = true;
+    setImmediate(() => win?.close());
+    return true;
   });
 }
 
@@ -120,6 +149,7 @@ async function boot(): Promise<void> {
 
   lockDownSession();
   registerIpc({ isDev });
+  registerCloseAnswer();
   createWindow();
   setTimeout(() => void autoBackup(), 5000);
 }

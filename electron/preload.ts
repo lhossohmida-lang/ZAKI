@@ -10,4 +10,10 @@ contextBridge.exposeInMainWorld('api', {
     }
     return ipcRenderer.invoke(channel, args);
   },
+  /** main asks the UI before closing (stay signed in?) */
+  onCloseRequest(cb: () => void): () => void {
+    const h = () => cb();
+    ipcRenderer.on('app:closeRequest', h);
+    return () => ipcRenderer.removeListener('app:closeRequest', h);
+  },
 });

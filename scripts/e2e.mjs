@@ -2,7 +2,7 @@
 // Drives the real Electron window through the Chrome DevTools Protocol — no extra deps.
 //   npm run build && node scripts/e2e.mjs [screenshotDir]
 // Test credentials below exist only in the temp database created for this run.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,14 +21,20 @@ const exe = process.env.E2E_EXE ? path.resolve(root, process.env.E2E_EXE) : null
 const electron = exe ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 // keep painting even when the window is covered by other windows (else screenshots never come)
 const chromiumFlags = [`--remote-debugging-port=${PORT}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
-const proc = spawn(electron, exe ? chromiumFlags : ['.', ...chromiumFlags], {
-  cwd: root,
-  env: { ...process.env, SHOPPOS_USER_DATA: dataDir, VITE_DEV_SERVER_URL: '' },
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
 let mainLog = '';
-proc.stdout.on('data', (d) => (mainLog += d));
-proc.stderr.on('data', (d) => (mainLog += d));
+function launch() {
+  const p = spawn(electron, exe ? chromiumFlags : ['.', ...chromiumFlags], {
+    cwd: root,
+    // every print job becomes a PDF in pdfDir (no paper wasted, pages/size can be checked)
+    env: { ...process.env, SHOPPOS_USER_DATA: dataDir, SHOPPOS_PRINT_TO_PDF_DIR: path.join(dataDir, 'printed'), VITE_DEV_SERVER_URL: '' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  p.exited = new Promise((res) => p.once('exit', res));
+  p.stdout.on('data', (d) => (mainLog += d));
+  p.stderr.on('data', (d) => (mainLog += d));
+  return p;
+}
+let proc = launch();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
@@ -116,16 +122,25 @@ const typeText = (text) => send('Input.insertText', { text });
 
 // A USB scanner set for a US keyboard presses physical keys; Windows turns them into
 // characters with the ACTIVE layout. Each stroke = physical key code + what the layout typed.
-async function pressStroke(s) {
+function strokeEvents(s) {
   const mod = s.shift ? 8 : 0;
-  if (s.shift) await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, modifiers: 8 });
-  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: s.key, code: s.code, text: s.key, unmodifiedText: s.key, windowsVirtualKeyCode: s.vk, modifiers: mod });
-  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: s.key, code: s.code, windowsVirtualKeyCode: s.vk, modifiers: mod });
-  if (s.shift) await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 });
+  const ev = [];
+  if (s.shift) ev.push({ type: 'keyDown', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, modifiers: 8 });
+  ev.push({ type: 'keyDown', key: s.key, code: s.code, text: s.key, unmodifiedText: s.key, windowsVirtualKeyCode: s.vk, modifiers: mod });
+  ev.push({ type: 'keyUp', key: s.key, code: s.code, windowsVirtualKeyCode: s.vk, modifiers: mod });
+  if (s.shift) ev.push({ type: 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 });
+  return ev;
 }
+async function pressStroke(s) {
+  for (const e of strokeEvents(s)) await send('Input.dispatchKeyEvent', e);
+}
+/** Like a real scanner: all events sent back-to-back (pipelined, not awaited one by one),
+ *  so gaps stay a few ms even when the machine is busy. CDP keeps them in order. */
 async function scanKeys(strokes) {
-  for (const s of strokes) await pressStroke(s);
-  await key('Enter', 'Enter', 13);
+  const ev = strokes.flatMap(strokeEvents);
+  ev.push({ type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
+  ev.push({ type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  await Promise.all(ev.map((e) => send('Input.dispatchKeyEvent', e)));
 }
 // French AZERTY number row without Shift: keys 0…9 type à & é " ' ( - è _ ç
 const AZERTY_DIGITS = ['à', '&', 'é', '"', "'", '(', '-', 'è', '_', 'ç'];
@@ -153,6 +168,34 @@ window.__t = {
   },
 };`;
 const helpers = () => js(HELPERS);
+
+/** Clicks the window's × the Windows way (WM_CLOSE). window.close() would skip the 'close' event. */
+function closeWindowLikeUser() {
+  const ps = `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);';
+$h = (Get-Process -Id ${proc.pid}).MainWindowHandle; [W.U]::PostMessage($h, 0x10, [System.IntPtr]::Zero, [System.IntPtr]::Zero) | Out-Null; "$h"`;
+  return spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8' }).stdout.trim();
+}
+
+// ───────────── printed PDFs (SHOPPOS_PRINT_TO_PDF_DIR) ─────────────
+const pdfDir = path.join(dataDir, 'printed');
+const pdfFiles = () => (fs.existsSync(pdfDir) ? fs.readdirSync(pdfDir).filter((f) => f.endsWith('.pdf')).sort() : []);
+/** Waits for the next printed PDF; returns its page count and first page size in mm. */
+async function nextPdf(countBefore, timeout = 15000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    const files = pdfFiles();
+    if (files.length > countBefore) {
+      await sleep(300);
+      const buf = fs.readFileSync(path.join(pdfDir, files[files.length - 1])).toString('latin1');
+      const pages = (buf.match(/\/Type\s*\/Page(?![s\w])/g) || []).length;
+      const mb = /\/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(buf);
+      const mm = (pt) => Math.round((pt / 72) * 25.4 * 10) / 10;
+      return { pages, w: mb ? mm(+mb[3] - +mb[1]) : 0, h: mb ? mm(+mb[4] - +mb[2]) : 0 };
+    }
+    await sleep(200);
+  }
+  return { pages: 0, w: 0, h: 0 };
+}
 const ok = (r) => r && r.ok === true;
 
 // ───────────── scenario ─────────────
@@ -194,6 +237,17 @@ try {
   await waitFor(`!document.querySelector('[data-test=save-product]')`);
   await waitFor(hasText('حليب كانديا 1ل'));
   check('product created from UI form', true);
+
+  // sticky labels: the "print its label?" card appears right after adding the product
+  await waitFor(`!!document.querySelector('[data-test=labels-modal]')`);
+  check('label card asks to print after adding a product', await js(hasText('طباعة ملصق للمنتج الجديد')));
+  await js(`__t.set('[data-test=label-copies]', '3')`);
+  await shot('02b-label-ask');
+  let pdfCount = pdfFiles().length;
+  await js(`__t.click('[data-test=labels-print]')`);
+  let pdf = await nextPdf(pdfCount);
+  check('3 labels printed: 3 pages of 40×30 mm', pdf.pages === 3 && Math.abs(pdf.w - 40) < 1 && Math.abs(pdf.h - 30) < 1, JSON.stringify(pdf));
+  await waitFor(`!document.querySelector('[data-test=labels-modal]')`);
 
   const carton = await invoke('products:save', {
     name: 'ماء إيفيان 1.5ل', category: 'مشروبات', type: 'carton', barcodes: ['6130002000016'], unitsPerCarton: 6, cartonPrice: 300, purchasePrice: 0,
@@ -437,6 +491,34 @@ try {
   check('receipt preview renders with measured height', prevH > 300, `height=${prevH}px`);
   await shot('16-receipt-preview');
 
+  // label designer: change the size, save, print from the inventory page
+  await js(`document.querySelector('[data-test=tab-label]').click()`);
+  await waitFor(`!!document.querySelector('[data-test=label-editor] [data-el=price]')`);
+  await js(`__t.set('[data-test=label-size]', '50x30')`);
+  await waitFor(hasText('إعادة الترتيب'));
+  await js(`__t.clickText('إعادة الترتيب')`);
+  await sleep(300);
+  await shot('17-label-editor');
+  await js(`__t.click('[data-test=save-label]')`);
+  await sleep(500);
+  const lt = await invoke('settings:get', { key: 'label_template' });
+  check('label editor: size 50×30 saved', ok(lt) && lt.data.widthMm === 50 && lt.data.heightMm === 30 && lt.data.elements.some((e) => e.type === 'barcode'), `${lt.data?.widthMm}×${lt.data?.heightMm}`);
+  const badTpl = await invoke('settings:set', { key: 'label_template', value: { ...lt.data, elements: [{ type: 'script' }] } });
+  check('invalid label template rejected by main', !ok(badTpl) && badTpl.error.code === 'VALIDATION');
+
+  await js(`location.hash = '#/inventory'`);
+  await waitFor(`!!document.querySelector('[data-test=row-label]')`);
+  await js(`__t.click('[data-test=row-label]')`);
+  await waitFor(`!!document.querySelector('[data-test=labels-modal]')`);
+  await sleep(300);
+  await shot('18-inventory-labels');
+  pdfCount = pdfFiles().length;
+  await js(`__t.click('[data-test=labels-print]')`);
+  pdf = await nextPdf(pdfCount);
+  check('inventory: label printed with the new 50×30 size', pdf.pages === 1 && Math.abs(pdf.w - 50) < 1 && Math.abs(pdf.h - 30) < 1, JSON.stringify(pdf));
+  const tooMany = await invoke('print:labels', { items: [{ productId: milk.data.id, copies: 5000 }] });
+  check('label job capped at 1000', !ok(tooMany) && tooMany.error.code === 'VALIDATION', tooMany.error?.message);
+
   const info = await invoke('system:info');
   check('schema version 2, WAL', info.data.schemaVersion === 2 && info.data.journalMode === 'wal');
   const backups = await invoke('backup:list');
@@ -445,6 +527,46 @@ try {
   check('installed printers listed', ok(printers) && Array.isArray(printers.data), `${printers.data?.length} printers`);
   const net = await js(`fetch('https://example.com').then(() => 'reached').catch(() => 'blocked')`);
   check('network blocked (100% offline)', net === 'blocked', net);
+
+  // closing the app: "stay signed in?" card → cancel keeps the app open
+  const rememberFile = path.join(dataDir, 'remember.bin');
+  await js(`location.hash = '#/'`);
+  closeWindowLikeUser();
+  await waitFor(`!!document.querySelector('[data-test=close-ask]')`);
+  await shot('19-close-ask');
+  await js(`__t.clickText('إلغاء — العودة للبرنامج')`);
+  await sleep(500);
+  check('close card: cancel keeps the app running', (await js(`!document.querySelector('[data-test=close-ask]') && !!document.querySelector('[data-test=current-user]')`)) === true);
+  // stay signed in → app quits, token saved (DPAPI-encrypted)
+  closeWindowLikeUser();
+  await waitFor(`!!document.querySelector('[data-test=close-ask]')`);
+  await js(`setTimeout(() => document.querySelector('[data-test=close-remember]').click(), 50), true`);
+  const quit = await Promise.race([proc.exited.then(() => true), sleep(10000).then(() => false)]);
+  const raw = fs.existsSync(rememberFile) ? fs.readFileSync(rememberFile) : null;
+  check('close card: "stay signed in" closes the app and saves an encrypted token', quit && raw && raw[0] === 0x45, raw ? `mode=${String.fromCharCode(raw[0])}` : 'no file');
+  ws?.close();
+  proc = launch();
+  await connect();
+  await send('Runtime.enable');
+  await waitFor(`!!document.querySelector('[data-test=current-user]') || document.body.innerText.includes('تسجيل الدخول')`, 15000);
+  await helpers();
+  check('next launch opens signed in (no login)', await js(`!!document.querySelector('[data-test=current-user]')`));
+  await shot('20-auto-login');
+  // logout forgets the account; login screen lists the accounts used before
+  await js(`__t.clickText('خروج')`);
+  await waitFor(`!![...document.querySelectorAll('[role=dialog] button')].find(b => b.innerText.trim() === 'خروج')`);
+  await js(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.innerText.trim() === 'خروج').click()`);
+  await waitFor(`!!document.querySelector('[data-test=known-users]')`, 10000);
+  check('logout deletes the saved token', !fs.existsSync(rememberFile));
+  await helpers();
+  const chips = await js(`document.querySelector('[data-test=known-users]').innerText`);
+  check('login screen lists accounts that signed in before', chips.includes('admin') && chips.includes('worker1'), chips.replace(/\s+/g, ' '));
+  await js(`[...document.querySelectorAll('[data-test=known-users] button')].find(b => b.innerText.includes('worker1')).click()`);
+  await sleep(200);
+  check('clicking an account fills the username', (await js(`document.querySelector('input[name=username]').value`)) === 'worker1');
+  await shot('21-login-known');
+  const noTok = await js(`window.api.invoke('auth:status').then(r => r.data.user)`);
+  check('no auto-login after logout', noTok === null);
 } catch (e) {
   check('scenario crashed', false, e.message);
   try {
@@ -456,7 +578,12 @@ try {
   ws?.close();
   proc.kill();
   await sleep(500);
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  await Promise.race([proc.exited, sleep(5000)]);
+  try {
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch {
+    console.log(`(temp folder left behind: ${dataDir})`);
+  }
   const errors = mainLog.split('\n').filter((l) => /\[ipc:|Error/.test(l));
   if (errors.length) console.log('\nmain process errors:\n' + errors.slice(0, 20).join('\n'));
   console.log(`\n${results.length - failed}/${results.length} checks passed. Screenshots: ${shots}`);

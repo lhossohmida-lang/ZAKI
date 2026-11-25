@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Boxes, ClipboardCheck } from 'lucide-react';
+import { Boxes, ClipboardCheck, Tag } from 'lucide-react';
 import type { Product, StockFilter } from '../../shared/types';
 import { api } from '../lib/api';
 import { useAsync, useDebounced, usePaged } from '../lib/hooks';
 import { useAuth } from '../auth/AuthContext';
 import { useFeedback } from '../components/Feedback';
 import { Modal } from '../components/Modal';
+import { PrintLabelsModal } from '../components/PrintLabelsModal';
 import { Field, Input, NumberInput, PageHeader, SearchBox, Spinner, Tabs, numStr, toNum } from '../components/ui';
 import { VirtualTable, type Column } from '../components/VirtualTable';
 import { MovementsModal, useProductColumns } from './products/Products';
@@ -68,6 +69,8 @@ function AdjustModal({ product, onClose, onDone }: { product: Product | null; on
   );
 }
 
+const NO_PRODUCTS: Product[] = [];
+
 export default function Inventory() {
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -78,10 +81,21 @@ export default function Inventory() {
   const paged = usePaged((cursor) => api('products:list', { search: ds, filter, cursor, limit: 60 }), [ds, filter]);
   const [moves, setMoves] = useState<Product | null>(null);
   const [adjust, setAdjust] = useState<Product | null>(null);
+  const [labels, setLabels] = useState<Product[] | null>(null);
 
   const extra = useMemo<Column<Product>[]>(
-    () =>
-      can('products.edit')
+    () => [
+      {
+        key: 'label',
+        title: 'ملصق',
+        width: '64px',
+        render: (p) => (
+          <button className="btn btn-ghost btn-sm" title="طباعة ملصق" onClick={(e) => (e.stopPropagation(), setLabels([p]))} data-test="row-label">
+            <Tag size={14} />
+          </button>
+        ),
+      },
+      ...(can('products.edit')
         ? [
             {
               key: 'adj',
@@ -92,9 +106,10 @@ export default function Inventory() {
                   <ClipboardCheck size={13} /> جرد
                 </button>
               ),
-            },
+            } as Column<Product>,
           ]
-        : [],
+        : []),
+    ],
     [can],
   );
   const columns = useProductColumns({ onMoves: setMoves, extra });
@@ -102,7 +117,16 @@ export default function Inventory() {
 
   return (
     <div className="flex h-full flex-col p-5">
-      <PageHeader title="المخزون والتنبيهات" icon={<Boxes size={20} />} sub="النافد، المنخفض، والصلاحية — مع جرد سريع" />
+      <PageHeader
+        title="المخزون والتنبيهات"
+        icon={<Boxes size={20} />}
+        sub="النافد، المنخفض، والصلاحية — مع جرد سريع"
+        actions={
+          <button className="btn btn-primary" onClick={() => setLabels([])} data-test="print-labels">
+            <Tag size={16} /> طباعة ملصقات
+          </button>
+        }
+      />
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Tabs
           value={filter}
@@ -130,6 +154,7 @@ export default function Inventory() {
         footer={`معروض: ${paged.rows.length}${paged.hasMore ? '+' : ''}`}
       />
       <MovementsModal product={moves} onClose={() => setMoves(null)} />
+      <PrintLabelsModal open={labels != null} initial={labels ?? NO_PRODUCTS} onClose={() => setLabels(null)} />
       <AdjustModal
         product={adjust}
         onClose={() => setAdjust(null)}

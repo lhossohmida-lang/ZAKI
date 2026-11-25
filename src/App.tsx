@@ -2,6 +2,7 @@ import { lazy, Suspense, type ComponentType } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ShieldOff } from 'lucide-react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
+import { CloseAsk } from './auth/CloseAsk';
 import { LoginScreen, SetupScreen } from './auth/LoginScreen';
 import { FeedbackProvider } from './components/Feedback';
 import { Layout } from './components/Layout';
@@ -89,6 +90,7 @@ export default function App() {
       <ShopProvider>
         <AuthProvider>
           <Gate />
+          <CloseAsk />
         </AuthProvider>
       </ShopProvider>
     </FeedbackProvider>

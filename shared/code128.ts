@@ -13,19 +13,36 @@ const PATTERNS = [
   '114131', '311141', '411131', '211412', '211214', '211232', '2331112',
 ];
 const START_B = 104;
+const START_C = 105;
+const CODE_B = 100; // switch C → B
 const STOP = 106;
 
-/** Module widths (bar, space, bar, …) including quiet zones; null if text not encodable. */
-export function code128Modules(text: string): number[] | null {
-  const codes: number[] = [START_B];
+/** Symbol values. Digit runs use set C (2 digits per symbol → bars half as wide). */
+function code128Codes(text: string): number[] | null {
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
     if (c < 32 || c > 126) return null;
-    codes.push(c - 32);
   }
-  let sum = START_B;
+  const codes: number[] = [];
+  const pairs = /^\d+$/.test(text) && text.length >= 4 ? Math.floor(text.length / 2) : 0;
+  if (pairs) {
+    codes.push(START_C);
+    for (let i = 0; i < pairs * 2; i += 2) codes.push(+text.slice(i, i + 2));
+    if (text.length % 2) codes.push(CODE_B, text.charCodeAt(text.length - 1) - 32);
+  } else {
+    codes.push(START_B);
+    for (let i = 0; i < text.length; i++) codes.push(text.charCodeAt(i) - 32);
+  }
+  let sum = codes[0];
   for (let i = 1; i < codes.length; i++) sum += codes[i] * i;
   codes.push(sum % 103, STOP);
+  return codes;
+}
+
+/** Module widths (bar, space, bar, …) without quiet zones; null if text not encodable. */
+export function code128Modules(text: string): number[] | null {
+  const codes = text ? code128Codes(text) : null;
+  if (!codes) return null;
   const widths: number[] = [];
   for (const code of codes) for (const ch of PATTERNS[code]) widths.push(+ch);
   return widths;

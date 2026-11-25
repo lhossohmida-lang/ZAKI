@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Printer, RefreshCw, Save, Settings as SettingsIcon, Store, Users } from 'lucide-react';
+import { Printer, RefreshCw, Save, Settings as SettingsIcon, Store, Tag, Users } from 'lucide-react';
 import type { Permission } from '../../../shared/permissions';
 import type { PrinterInfo, PrinterSettings, ShopSettings } from '../../../shared/types';
 import { api } from '../../lib/api';
@@ -9,8 +9,9 @@ import { useFeedback } from '../../components/Feedback';
 import { Field, Input, NumberInput, PageHeader, Select, Spinner, Splash, Tabs, Toggle, cx, numStr, toNum } from '../../components/ui';
 import { PermissionPicker } from '../Users';
 import { ReceiptEditor } from './ReceiptEditor';
+import { LabelEditor } from './LabelEditor';
 
-type Tab = 'shop' | 'printer' | 'receipt' | 'perms';
+type Tab = 'shop' | 'printer' | 'receipt' | 'label' | 'perms';
 
 function ShopTab() {
   const { shop, refresh } = useShop();
@@ -190,14 +191,16 @@ export default function Settings() {
             { value: 'shop', label: <span className="flex items-center gap-1.5"><Store size={14} /> المحل</span> },
             { value: 'printer', label: <span className="flex items-center gap-1.5"><Printer size={14} /> الطابعة</span> },
             { value: 'receipt', label: 'محرر الوصل' },
+            { value: 'label', label: <span className="flex items-center gap-1.5" data-test="tab-label"><Tag size={14} /> الملصقات (التيكت)</span> },
             ...(isAdmin ? [{ value: 'perms' as Tab, label: <span className="flex items-center gap-1.5"><Users size={14} /> صلاحيات العامل الافتراضية</span> }] : []),
           ]}
         />
       </div>
-      <div className={cx('min-h-0 flex-1', tab === 'receipt' ? 'flex flex-col' : 'overflow-y-auto')}>
+      <div className={cx('min-h-0 flex-1', tab === 'receipt' || tab === 'label' ? 'flex flex-col' : 'overflow-y-auto')}>
         {tab === 'shop' && <ShopTab />}
         {tab === 'printer' && (printer ? <PrinterTab p={printer} setP={setPrinter} /> : <Splash />)}
         {tab === 'receipt' && (printer ? <ReceiptEditor paperWidthMm={printer.paperWidthMm} bottomFeedMm={printer.bottomFeedMm} /> : <Splash />)}
+        {tab === 'label' && <LabelEditor />}
         {tab === 'perms' && isAdmin && <PermsTab />}
       </div>
     </div>

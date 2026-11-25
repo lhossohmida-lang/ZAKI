@@ -10,6 +10,8 @@ import { Modal } from '../../components/Modal';
 import { PageHeader, SearchBox, Select, cx, numStr } from '../../components/ui';
 import { VirtualTable, type Column } from '../../components/VirtualTable';
 import { ProductForm } from './ProductForm';
+import { PrintLabelsModal } from '../../components/PrintLabelsModal';
+import type { LabelTemplate } from '../../../shared/types';
 
 const MOVE: Record<StockMovement['type'], string> = { initial: 'رصيد أولي', sale: 'بيع', return: 'إرجاع', purchase: 'شراء', adjust: 'جرد/تعديل' };
 
@@ -121,6 +123,7 @@ export default function Products() {
   const ds = useDebounced(search, 200);
   const [editing, setEditing] = useState<Product | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [labelFor, setLabelFor] = useState<Product[] | null>(null);
   const [moves, setMoves] = useState<Product | null>(null);
   const query: ProductQuery = { search: ds, category: category || undefined };
   const paged = usePaged((cursor) => api('products:list', { ...query, cursor, limit: 60 }), [ds, category]);
@@ -212,11 +215,18 @@ export default function Products() {
         onSaved={(p) => {
           setFormOpen(false);
           if (editing) paged.patch((rows) => rows.map((r) => (r.id === p.id ? p : r)));
-          else paged.reload();
+          else {
+            paged.reload();
+            // new product → offer to print its sticky label (can be turned off in settings)
+            api('settings:get', { key: 'label_template' })
+              .then((t) => (t as LabelTemplate).askOnCreate && setLabelFor([p]))
+              .catch(() => undefined);
+          }
           api('products:categories').then(setCats).catch(() => undefined);
         }}
       />
       <MovementsModal product={moves} onClose={() => setMoves(null)} />
+      <PrintLabelsModal open={labelFor != null} initial={labelFor ?? []} ask onClose={() => setLabelFor(null)} />
     </div>
   );
 }

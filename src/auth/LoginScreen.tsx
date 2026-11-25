@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LogIn, Store, UserPlus, WifiOff } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import { useShop } from '../context/ShopContext';
-import { errMsg } from '../lib/api';
+import { api, errMsg } from '../lib/api';
 import { Field, Input, PasswordInput, Spinner } from '../components/ui';
 
 const LAST_USER_KEY = 'shoppos.lastUser';
@@ -48,6 +48,16 @@ export function LoginScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [known, setKnown] = useState<{ username: string; fullName: string }[]>([]);
+  const pwRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    api('auth:knownUsers').then(setKnown).catch(() => undefined);
+  }, []);
+  const pick = (u: string) => {
+    setUsername(u);
+    setError('');
+    setTimeout(() => pwRef.current?.querySelector('input')?.focus(), 0);
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -73,12 +83,46 @@ export function LoginScreen() {
       <h2 className="mb-1 text-2xl font-bold">تسجيل الدخول</h2>
       <p className="mb-6 text-sm text-slate-500">أدخل اسم المستخدم وكلمة المرور</p>
       <form onSubmit={submit} className="space-y-4">
+        {known.length > 0 && (
+          <div data-test="known-users">
+            <div className="label">الحسابات التي دخلت من قبل</div>
+            <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto p-1">
+              {known.map((u) => (
+                <button
+                  key={u.username}
+                  type="button"
+                  onClick={() => pick(u.username)}
+                  className={`flex items-center gap-2 rounded-2xl px-3 py-1.5 text-sm transition ${
+                    username === u.username ? 'bg-brand-600 text-white shadow-clay-sm' : 'bg-clay-surface shadow-clay-sm hover:bg-clay-mint'
+                  }`}
+                >
+                  <span className={`grid h-7 w-7 place-items-center rounded-full text-xs font-bold ${username === u.username ? 'bg-white/25' : 'bg-clay-peach text-brand-900'}`}>
+                    {u.fullName.trim().charAt(0)}
+                  </span>
+                  <span className="text-right leading-tight">
+                    <span className="block font-semibold">{u.fullName}</span>
+                    <span className="block text-[11px] opacity-70" dir="ltr">{u.username}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <Field label="اسم المستخدم">
-          <Input name="username" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus={!username} autoComplete="username" />
+          <Input name="username" list="known-usernames" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus={!username} autoComplete="username" />
+          <datalist id="known-usernames">
+            {known.map((u) => (
+              <option key={u.username} value={u.username}>
+                {u.fullName}
+              </option>
+            ))}
+          </datalist>
         </Field>
+        <div ref={pwRef}>
         <Field label="كلمة المرور">
           <PasswordInput name="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus={!!username} autoComplete="current-password" />
         </Field>
+        </div>
         {error && <div className="rounded-2xl bg-clay-coral px-4 py-2.5 text-sm font-semibold text-red-900 shadow-clay-sm" data-test="login-error">{error}</div>}
         <button type="submit" className="btn btn-primary w-full py-3 text-base" disabled={busy || !username || !password}>
           {busy ? <Spinner /> : <LogIn size={18} />} دخول

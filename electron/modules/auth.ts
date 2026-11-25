@@ -3,6 +3,7 @@ import { audit, getDb, keysetPage, dateRange } from '../db';
 import { AppError } from '../errors';
 import { hashPassword, verifyPassword, dummyHash } from '../auth/password';
 import { getSession, setSession } from '../auth/session';
+import { clearRemember, rememberedUserId } from '../auth/remember';
 import { handle, pageLimit } from '../ipc/registry';
 import {
   ALL_PERMISSIONS,
@@ -131,6 +132,7 @@ async function login(usernameRaw: unknown, passwordRaw: unknown): Promise<Sessio
     throw new AppError('FORBIDDEN', 'هذا الحساب موقوف — راجع المدير');
   }
   failures.delete(key);
+  clearRemember(); // a typed login is not remembered until the user chooses so when closing
   getDb().prepare("UPDATE users SET last_login_at = datetime('now','localtime') WHERE id = ?").run(row.id);
   const user = toSessionUser(row);
   setSession(user);
@@ -236,9 +238,32 @@ async function changeOwnPassword(actor: SessionUser, current: unknown, next: unk
   return true;
 }
 
+/** Once per launch: reopen the account the user chose to stay signed in with. */
+let autoTried = false;
+function autoLogin(): void {
+  if (autoTried || getSession()) return;
+  autoTried = true;
+  const id = rememberedUserId();
+  const row = id ? byId(id) : undefined;
+  if (!row || !row.active) return;
+  getDb().prepare("UPDATE users SET last_login_at = datetime('now','localtime') WHERE id = ?").run(row.id);
+  setSession(toSessionUser(row));
+  audit(row.id, 'auth.auto_login', 'user', row.id, {});
+}
+
+/** Accounts that already signed in on this machine (login screen suggestions). */
+function knownUsers(): { username: string; fullName: string }[] {
+  return (
+    getDb()
+      .prepare('SELECT username, full_name FROM users WHERE active = 1 AND last_login_at IS NOT NULL ORDER BY last_login_at DESC LIMIT 30')
+      .all() as { username: string; full_name: string }[]
+  ).map((u) => ({ username: u.username, fullName: u.full_name || u.username }));
+}
+
 // ───────────── IPC ─────────────
 export function registerAuth(): void {
   handle<void, AuthStatus>('auth:status', { auth: false }, () => {
+    autoLogin();
     let user = getSession();
     if (user) {
       // re-read: account may have been changed meanwhile
@@ -252,8 +277,10 @@ export function registerAuth(): void {
   handle<{ username: string; password: string }, SessionUser>('auth:login', { auth: false }, (a) =>
     login(a?.username, a?.password),
   );
+  handle<void, { username: string; fullName: string }[]>('auth:knownUsers', { auth: false }, () => knownUsers());
   handle<void, true>('auth:logout', { auth: false }, () => {
     const u = getSession();
+    clearRemember();
     if (u) audit(u.id, 'auth.logout', 'user', u.id, {});
     setSession(null);
     return true;
