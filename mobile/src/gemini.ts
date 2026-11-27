@@ -1,6 +1,7 @@
 // Gemini (free tier) from the phone: invoice photo → stock lines, and the assistant.
 // The API key comes from the PC (shops/{uid}/private/config) — readable only by the owner account.
 import { getDoc, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
+import { ALGERIAN_DARIJA_GLOSSARY_TEXT } from '../../shared/algerianDialect';
 import { GEMINI_MODELS, type CloudDay, type CloudProduct, type CloudWorker } from '../../shared/cloudConfig';
 import { normalizeBarcode, normalizeSearch } from '../../shared/text';
 import { shopCol, shopDoc } from './firebase';
@@ -55,6 +56,26 @@ export async function generate(uid: string, body: Record<string, unknown>): Prom
     }
   }
   throw new Error(lastStatus === 429 ? 'انتهت الحصة المجانية اليومية لـ Gemini — حاول غداً' : 'خدمة Gemini مشغولة — حاول بعد قليل');
+}
+
+/** Transcribe a short question recorded in the manager phone app. */
+export async function transcribeAudio(uid: string, mimeType: string, audioBase64: string): Promise<string> {
+  const type = mimeType.split(';', 1)[0].trim().toLowerCase();
+  const allowed = new Set(['audio/webm', 'audio/ogg', 'audio/wav', 'audio/mp4', 'audio/mpeg', 'audio/aac']);
+  if (!allowed.has(type)) throw new Error('صيغة الصوت غير مدعومة. أوقف التسجيل وأعد المحاولة.');
+  if (!audioBase64 || audioBase64.length > 5_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(audioBase64)) {
+    throw new Error('التسجيل فارغ أو طويل بزاف. سجّل سؤالك لمدة أقصر.');
+  }
+  const parts = await generate(uid, {
+    contents: [{ role: 'user', parts: [
+      { inlineData: { mimeType: type, data: audioBase64 } },
+      { text: `حوّل التسجيل إلى نص فقط، ولا تجب عن السؤال ولا تلخصه. المتحدث جزائري وقد يستعمل الدارجة الجزائرية أو يخلط العربية بالفرنسية. اكتب الكلام كما قصده المتحدث بحروف عربية، وأبقِ أسماء المنتجات والأرقام والباركود كما نُطقت. لا تترجم الفرنسية إن كانت اسماً أو كلمة متداولة. إذا كان الكلام غير واضح فأعد الجزء المسموع فقط ولا تخمّن. استعن بهذا المعجم لتفسير النطق والتهجئات الشائعة:\n${ALGERIAN_DARIJA_GLOSSARY_TEXT}` },
+    ] }],
+    generationConfig: { temperature: 0.1 },
+  });
+  const text = parts.map((part) => part.text ?? '').join('').trim().slice(0, 2000);
+  if (!text) throw new Error('ما فهمتش الصوت. جرّب تهدر بوضوح وبجملة أقصر.');
+  return text;
 }
 
 // ───────────── invoice photo → lines ─────────────
@@ -210,7 +231,9 @@ export async function ask(uid: string, history: { role: 'user' | 'assistant'; te
   const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const sys =
     `أنت محاسب المحل ومساعده الذكي في تطبيق الهاتف. اليوم ${today}. البيانات تأتي من برنامج الحاسوب بعد المزامنة (كل بضع دقائق). ` +
-    'استعمل الأدوات دائماً، لا تخترع أرقاماً، أجب بالعربية باختصار مع العملة، واستعمل جداول Markdown صغيرة عند الحاجة. أنت للقراءة فقط.';
+    'افهم الدارجة الجزائرية والتهجئات المختلفة ومزجها بالفرنسية، واستعن بالمعجم. إذا سأل المستخدم بالدارجة فأجبه بدارجة جزائرية واضحة، وإذا سأل بالفصحى فأجبه بالفصحى. إذا التبس المعنى اسأل سؤالاً قصيراً ولا تخمّن. ' +
+    'استعمل الأدوات دائماً، لا تخترع أرقاماً، أجب باختصار مع العملة، واستعمل جداول Markdown صغيرة عند الحاجة. أنت للقراءة فقط.\n' +
+    'معجم جزائري شائع (اللفظة = المعنى):\n' + ALGERIAN_DARIJA_GLOSSARY_TEXT;
   const contents: Content[] = [...history.slice(-10).map((m) => ({ role: m.role === 'user' ? ('user' as const) : ('model' as const), parts: [{ text: m.text }] })), { role: 'user', parts: [{ text: question }] }];
   for (let round = 0; round < 7; round++) {
     const parts = await generate(uid, { systemInstruction: { parts: [{ text: sys }] }, contents, tools: [{ functionDeclarations: declarations }], generationConfig: { temperature: 0.2 } });

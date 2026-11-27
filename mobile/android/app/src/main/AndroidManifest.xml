@@ -38,6 +38,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- voice questions for the manager assistant -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- invoice photos (Gemini reads them) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
