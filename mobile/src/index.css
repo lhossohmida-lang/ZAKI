@@ -1,0 +1,106 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* phone: same clay components as the PC app (copied from ../src/index.css) */
+html, body, #root { height: 100%; }
+body { margin: 0; font-family: Cairo, Tahoma, Arial, sans-serif; color: #1e293b; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+.num { font-variant-numeric: tabular-nums; }
+.safe-top { padding-top: env(safe-area-inset-top); }
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+@layer components {
+  /* surfaces */
+  .clay {
+    @apply rounded-clay bg-clay-surface shadow-clay;
+  }
+  .clay-sm {
+    @apply rounded-2xl bg-clay-surface shadow-clay-sm;
+  }
+  .clay-inset {
+    @apply rounded-2xl bg-clay-sunken shadow-clay-inset;
+  }
+  .clay-dark {
+    @apply rounded-3xl text-white;
+    background: linear-gradient(145deg, #3b4a5e, #111827);
+    box-shadow: 10px 12px 24px rgba(15, 23, 42, 0.32), inset -5px -6px 10px rgba(0, 0, 0, 0.35), inset 5px 5px 10px rgba(255, 255, 255, 0.14);
+  }
+  .clay-teal {
+    background: linear-gradient(160deg, #2f8f82 0%, #1f625b 55%, #1b4a45 100%);
+    box-shadow: 12px 14px 30px rgba(20, 70, 65, 0.32), inset -6px -8px 14px rgba(0, 0, 0, 0.22), inset 6px 6px 14px rgba(255, 255, 255, 0.2);
+  }
+  .clay-bar {
+    background: linear-gradient(180deg, #5cc2b3, #22796f);
+    box-shadow: 4px 6px 12px rgba(20, 80, 74, 0.25), inset -3px -4px 7px rgba(0, 0, 0, 0.15), inset 3px 3px 6px rgba(255, 255, 255, 0.45);
+  }
+  .clay-bubble {
+    @apply grid shrink-0 place-items-center rounded-2xl shadow-clay-sm;
+  }
+  .card {
+    @apply rounded-clay bg-clay-surface shadow-clay;
+  }
+
+  /* buttons: raised, pillowy, press in on click */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-2xl px-4 py-2 text-sm font-bold transition duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/50 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+  .btn:not(:disabled):active {
+    transform: translateY(1px);
+    @apply shadow-clay-pressed;
+  }
+  .btn-sm {
+    @apply rounded-xl px-2.5 py-1.5 text-xs;
+  }
+  .btn-primary {
+    @apply text-white shadow-clay-btn;
+    background: linear-gradient(145deg, #45b4a4, #1f6f66);
+  }
+  .btn-danger {
+    @apply text-white shadow-clay-btn;
+    background: linear-gradient(145deg, #ff9a8b, #e0564c);
+  }
+  .btn-butter {
+    @apply text-amber-950 shadow-clay-btn;
+    background: linear-gradient(145deg, #ffe592, #f3bb3d);
+  }
+  .btn-outline {
+    @apply bg-clay-surface text-slate-700 shadow-clay-sm;
+  }
+  .btn-ghost {
+    @apply text-slate-600;
+  }
+  .btn-ghost:not(:disabled):hover {
+    @apply bg-clay-surface shadow-clay-sm;
+  }
+
+  /* inputs are pressed into the clay */
+  .input {
+    @apply w-full rounded-2xl border-0 bg-clay-sunken px-3.5 py-2.5 text-sm shadow-clay-inset outline-none transition placeholder:text-slate-400 focus:bg-[#f3eee6] focus:ring-2 focus:ring-brand-400/40 disabled:opacity-60;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-bold text-slate-600;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold;
+    box-shadow: inset 1px 1px 2px rgba(255, 255, 255, 0.85), inset -1px -1px 2px rgba(0, 0, 0, 0.07), 1px 2px 4px rgba(140, 118, 90, 0.16);
+  }
+  .kbd {
+    @apply rounded-lg bg-clay-surface px-1.5 py-0.5 font-mono text-[10px] text-slate-600 shadow-clay-sm;
+  }
+  .nav-active {
+    @apply bg-clay-mint font-bold text-brand-900;
+    box-shadow: 4px 5px 10px rgba(0, 0, 0, 0.2), inset -2px -3px 6px rgba(31, 98, 91, 0.2), inset 2px 2px 5px rgba(255, 255, 255, 0.85);
+  }
+}
+
+/* AI assistant answers (miniMarkdown output) */
+.ai-answer p { margin: 0.25rem 0; line-height: 1.7; }
+.ai-answer ul, .ai-answer ol { margin: 0.25rem 1.25rem 0.25rem 0; }
+.ai-answer ul { list-style: disc; }
+.ai-answer ol { list-style: decimal; }
+.ai-answer table { margin: 0.5rem 0; border-collapse: collapse; font-size: 0.85rem; }
+.ai-answer th, .ai-answer td { border: 1px solid rgb(203 213 225); padding: 0.25rem 0.6rem; text-align: right; }
+.ai-answer th { background: rgb(241 245 249); }
+.ai-answer code { background: rgb(241 245 249); padding: 0 0.25rem; border-radius: 0.25rem; }

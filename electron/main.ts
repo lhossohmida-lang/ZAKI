@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, session } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, Menu, session } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { closeDatabase, openDatabase } from './db';
@@ -7,6 +7,7 @@ import { handle } from './ipc/registry';
 import { getSession } from './auth/session';
 import { remember, rememberedUserId } from './auth/remember';
 import { autoBackup } from './modules/backup';
+import { startCloudSync } from './cloud';
 import { runSmoke } from './smoke';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL || '';
@@ -71,6 +72,21 @@ function createWindow(): void {
   });
 
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // right-click menu in text boxes (cut / copy / paste): Electron has none by default
+  win.webContents.on('context-menu', (_e, p) => {
+    const items: Electron.MenuItemConstructorOptions[] = p.isEditable
+      ? [
+          { label: 'قص', role: 'cut', enabled: p.editFlags.canCut },
+          { label: 'نسخ', role: 'copy', enabled: p.editFlags.canCopy },
+          { label: 'لصق', role: 'paste', enabled: p.editFlags.canPaste },
+          { type: 'separator' },
+          { label: 'تحديد الكل', role: 'selectAll' },
+        ]
+      : p.selectionText.trim()
+        ? [{ label: 'نسخ', role: 'copy' }]
+        : [];
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win! });
+  });
   win.webContents.on('will-navigate', (e, url) => {
     if (!(isDev && url.startsWith(DEV_URL))) e.preventDefault();
   });
@@ -116,6 +132,9 @@ let closeConfirmed = false;
 let closePromptOpen = false;
 
 function registerCloseAnswer(): void {
+  // "paste" buttons (e.g. the Gemini key): read the Windows clipboard from main
+  handle<void, string>('app:clipboardText', {}, () => clipboard.readText().slice(0, 5000));
+
   handle<{ remember: boolean | null }, true>('app:closeAnswer', { auth: false }, (a) => {
     closePromptOpen = false;
     if (a?.remember == null) return true; // cancelled: keep working
@@ -152,6 +171,7 @@ async function boot(): Promise<void> {
   registerCloseAnswer();
   createWindow();
   setTimeout(() => void autoBackup(), 5000);
+  startCloudSync();
 }
 
 if (!isSmoke && !app.requestSingleInstanceLock()) {

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">shop عامل</string>
+    <string name="title_activity_main">shop عامل</string>
+    <string name="package_name">alma.app.worker</string>
+    <string name="custom_url_scheme">alma.app.worker</string>
+</resources>

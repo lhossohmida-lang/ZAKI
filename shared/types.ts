@@ -107,6 +107,16 @@ export interface LabelPrintItem {
   productId: number;
   copies: number;
 }
+// ───────────── AI assistant ─────────────
+export interface AiMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+export interface AiSettings {
+  hasKey: boolean;
+  keyHint: string;
+  shareWithPhone: boolean;
+}
 export interface PrinterInfo {
   name: string;
   displayName: string;
@@ -409,6 +419,25 @@ export interface Employee {
   active: boolean;
   openShiftId: number | null;
   openShiftStart: string | null;
+  /** barcode printed on the worker's card (unique) */
+  cardCode: string;
+  /** scanned / marked present today */
+  presentToday: boolean;
+  createdAt: string;
+}
+export interface AttendanceScan {
+  employeeId: number;
+  name: string;
+  day: string;
+  /** true = was already recorded today (nothing changed) */
+  already: boolean;
+}
+export interface AttendanceMonth {
+  employeeId: number;
+  month: string; // YYYY-MM
+  days: string[]; // YYYY-MM-DD present
+  since: string; // YYYY-MM-DD worker created
+  today: string;
 }
 export interface EmployeeInput {
   id?: number;

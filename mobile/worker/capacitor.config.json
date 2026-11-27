@@ -1,0 +1,6 @@
+{
+  "appId": "alma.app.worker",
+  "appName": "shop عامل",
+  "webDir": "../dist-worker",
+  "android": { "allowMixedContent": false }
+}

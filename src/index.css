@@ -224,3 +224,37 @@ input[type='radio']:disabled {
     box-shadow: 4px 5px 10px rgba(0, 0, 0, 0.2), inset -2px -3px 6px rgba(31, 98, 91, 0.2), inset 2px 2px 5px rgba(255, 255, 255, 0.85);
   }
 }
+
+/* AI assistant answers (miniMarkdown output) */
+.ai-answer p { margin: 0.25rem 0; line-height: 1.7; }
+.ai-answer ul, .ai-answer ol { margin: 0.25rem 1.25rem 0.25rem 0; }
+.ai-answer ul { list-style: disc; }
+.ai-answer ol { list-style: decimal; }
+.ai-answer table { margin: 0.5rem 0; border-collapse: collapse; font-size: 0.85rem; }
+.ai-answer th, .ai-answer td { border: 1px solid rgb(203 213 225); padding: 0.25rem 0.6rem; text-align: right; }
+.ai-answer th { background: rgb(241 245 249); }
+.ai-answer code { background: rgb(241 245 249); padding: 0 0.25rem; border-radius: 0.25rem; }
+
+@media print {
+  @page { size: A4; margin: 14mm; }
+  body * { visibility: hidden !important; }
+  .customer-catalog-print-poster,
+  .customer-catalog-print-poster * { visibility: visible !important; }
+  .customer-catalog-print-poster {
+    position: fixed !important;
+    inset: 0 !important;
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100% !important;
+    height: 100% !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    background: white !important;
+    box-shadow: none !important;
+    color: #111827 !important;
+  }
+  .customer-catalog-print-poster img { width: 72mm !important; height: 72mm !important; }
+  .customer-catalog-poster-copy { max-width: 145mm; margin-inline: auto; }
+}

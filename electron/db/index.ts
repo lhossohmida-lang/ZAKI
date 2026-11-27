@@ -9,6 +9,13 @@ import { AppError } from '../errors';
 
 export { round2 };
 
+// Use a monotonic, millisecond timestamp for product sync. This avoids losing
+// two edits made within the same second when the cloud watermark is advanced.
+export const NEXT_PRODUCT_UPDATED_AT_SQL = `MAX(
+  strftime('%Y-%m-%d %H:%M:%f','now','localtime'),
+  COALESCE((SELECT strftime('%Y-%m-%d %H:%M:%f', MAX(updated_at), '+0.001 seconds') FROM products), '0000-00-00 00:00:00')
+)`;
+
 let db: Database.Database | null = null;
 let dbFile = '';
 
@@ -169,7 +176,7 @@ export function moveStock(
 ): number {
   const conn = getDb();
   const r = conn
-    .prepare("UPDATE products SET stock = round(stock + ?, 3), updated_at = datetime('now','localtime') WHERE id = ? RETURNING stock")
+    .prepare(`UPDATE products SET stock = round(stock + ?, 3), updated_at = ${NEXT_PRODUCT_UPDATED_AT_SQL} WHERE id = ? RETURNING stock`)
     .get(delta, productId) as { stock: number } | undefined;
   if (!r) throw new AppError('NOT_FOUND', 'المنتج غير موجود');
   conn

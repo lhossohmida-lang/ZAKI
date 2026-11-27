@@ -285,7 +285,26 @@ CREATE INDEX ix_shifts_clock_in ON shifts(clock_in);
 CREATE INDEX ix_emp_payments_created ON employee_payments(created_at);
 `;
 
-const MIGRATIONS: string[] = [V1, V2];
+// V3: worker cards (unique barcode per worker) + daily attendance (one row per worker per day).
+const V3 = /* sql */ `
+ALTER TABLE employees ADD COLUMN card_code TEXT;
+CREATE UNIQUE INDEX ux_employees_card ON employees(card_code) WHERE card_code IS NOT NULL;
+
+CREATE TABLE attendance (
+  employee_id INTEGER NOT NULL REFERENCES employees(id),
+  day         TEXT    NOT NULL,             -- YYYY-MM-DD (local)
+  at          TEXT    NOT NULL DEFAULT ${NOW},
+  source      TEXT    NOT NULL DEFAULT 'card' CHECK (source IN ('card','manual','shift')),
+  PRIMARY KEY (employee_id, day)
+) WITHOUT ROWID;
+CREATE INDEX ix_attendance_day ON attendance(day);
+
+-- history: every day with a clock-in counts as a day worked
+INSERT OR IGNORE INTO attendance(employee_id, day, at, source)
+  SELECT employee_id, date(clock_in), MIN(clock_in), 'shift' FROM shifts GROUP BY employee_id, date(clock_in);
+`;
+
+const MIGRATIONS: string[] = [V1, V2, V3];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

@@ -7,11 +7,18 @@
 // not depend on the active layout. Normal typing (Arabic names, prices…) is never touched.
 
 /** Fired on window when a scan happens outside a text box (detail = the barcode). */
+import { isWorkerCard } from '../../shared/workerCard';
+
 export const SCAN_EVENT = 'shoppos:scan';
+/** A worker card was scanned (detail = card code). Handled globally → attendance. */
+export const WORKER_CARD_EVENT = 'shoppos:worker-card';
 
 const MIN_LEN = 4; // shortest barcode accepted
 const MAX_GAP = 80; // ms: slowest gap between two scanner keystrokes
 const MAX_AVG = 35; // ms: average gap — no human sustains this
+/** Worker cards (EMP + 7 digits) are recognised by their SHAPE, at any speed: slow scanners too. */
+const CARD_LEN = 10;
+const CARD_GAP = 1500; // ms between two keys of the same card
 
 export interface Stroke {
   key: string; // character Windows produced with the active layout
@@ -150,6 +157,8 @@ export function installScannerGuard(): void {
   installed = true;
   let strokes: Stroke[] = [];
   let snap: Snapshot | null = null;
+  // last keys whatever their speed, each with the focused box as it was BEFORE that key
+  let recent: { s: Stroke; before: Snapshot | null }[] = [];
   const reset = () => {
     strokes = [];
     snap = null;
@@ -163,6 +172,22 @@ export function installScannerGuard(): void {
       const t = e.timeStamp;
 
       if (e.key === 'Enter') {
+        // worker card first: wherever the focus is (box, button, list, nothing) and at any scan speed
+        const tail = recent.slice(-CARD_LEN);
+        recent = [];
+        if (tail.length === CARD_LEN && t - tail[CARD_LEN - 1].s.t <= CARD_GAP) {
+          const card = decodeScan(tail.map((x) => x.s)).toUpperCase();
+          if (isWorkerCard(card)) {
+            reset();
+            const start = tail[0].before;
+            const field = asField(document.activeElement);
+            if (start && field && start.field === field) setFieldValue(field, start.value, start.before.length);
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            window.dispatchEvent(new CustomEvent<string>(WORKER_CARD_EVENT, { detail: card }));
+            return;
+          }
+        }
         const burst = strokes;
         const s = snap;
         reset();
@@ -170,6 +195,14 @@ export function installScannerGuard(): void {
         const code = decodeScan(burst);
         const field = asField(document.activeElement);
         const sameField = !!field && !!s && s.field === field;
+        if (isWorkerCard(code)) {
+          // never typed into a box (POS search, login…): undo what the scanner typed, record attendance
+          if (sameField) setFieldValue(field!, s!.value, s!.value.length);
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          window.dispatchEvent(new CustomEvent<string>(WORKER_CARD_EVENT, { detail: code.toUpperCase() }));
+          return;
+        }
         if (sameField && !isNumeric(field!)) {
           const value = s!.before + code + s!.after;
           if (field!.value !== value) setFieldValue(field!, value, s!.before.length + code.length);
@@ -184,8 +217,12 @@ export function installScannerGuard(): void {
 
       if (e.ctrlKey || e.altKey || e.metaKey || (e.key.length !== 1 && !US[e.code])) {
         reset();
+        recent = [];
         return;
       }
+      const lastAny = recent[recent.length - 1];
+      if (lastAny && t - lastAny.s.t > CARD_GAP) recent = [];
+      const focused = asField(document.activeElement);
       const last = strokes[strokes.length - 1];
       if (!last || t - last.t > MAX_GAP) {
         // new burst: remember the field before the scanner starts typing into it
@@ -193,7 +230,10 @@ export function installScannerGuard(): void {
         strokes = [];
         snap = f ? snapshot(f) : null;
       }
-      strokes.push({ key: e.key, code: e.code, shift: e.shiftKey, caps: e.getModifierState('CapsLock'), t });
+      const stroke = { key: e.key, code: e.code, shift: e.shiftKey, caps: e.getModifierState('CapsLock'), t };
+      strokes.push(stroke);
+      recent.push({ s: stroke, before: focused ? snapshot(focused) : null });
+      if (recent.length > 40) recent = recent.slice(-CARD_LEN);
     },
     true,
   );

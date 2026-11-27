@@ -8,6 +8,7 @@ import { handle } from '../ipc/registry';
 import { id as vId } from '../lib/validate';
 import { getSaleDetail } from './sales';
 import { cleanLabelTemplate } from '../ipc/labelTemplate';
+import { workerCardsReceiptHtml } from '../../shared/workerCard';
 import { defaultTemplate, fixReceiptLayout, mmToPx, renderReceiptHtml, sampleReceiptData } from '../../shared/receipt';
 import { defaultLabelTemplate, labelDataFromProduct, MAX_LABELS_PER_JOB, renderLabelsHtml, sampleLabelData } from '../../shared/label';
 import type { LabelData, LabelPrintItem, LabelTemplate, PrinterInfo, ReceiptData, ReceiptTemplate } from '../../shared/types';
@@ -188,6 +189,25 @@ export function registerPrint(): void {
   handle<{ template?: ReceiptTemplate | null }, true>('print:test', { perm: 'settings' }, async (a) => {
     await printReceipt(sampleReceiptData(), a?.template ?? null);
     return true as const;
+  });
+
+  // worker cards on the receipt printer (thermal roll), silent like a receipt
+  handle<{ ids: number[] }, { cards: number }>('print:workerCards', { perm: 'employees' }, async (a) => {
+    const ids = Array.isArray(a?.ids) ? a.ids.map((x) => vId(x)).slice(0, 50) : [];
+    if (!ids.length) throw new AppError('VALIDATION', 'اختر عاملاً واحداً على الأقل');
+    const rows = getDb()
+      .prepare(`SELECT name, card_code AS cardCode FROM employees WHERE card_code IS NOT NULL AND id IN (${ids.map(() => '?').join(',')}) ORDER BY name`)
+      .all(...ids) as { name: string; cardCode: string }[];
+    if (!rows.length) throw new AppError('NOT_FOUND', 'العمال غير موجودين');
+    const printer = getPrinter();
+    const width = printer.paperWidthMm >= 200 ? 80 : printer.paperWidthMm;
+    await printHtml({
+      html: workerCardsReceiptHtml(rows, getShop().name, width, printer.bottomFeedMm),
+      silent: true,
+      deviceName: printer.deviceName,
+      receiptWidthMm: width,
+    });
+    return { cards: rows.length };
   });
 
   // any signed-in user may print price tags (no cost data on them)

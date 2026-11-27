@@ -1,5 +1,6 @@
 // Step 4: products (carton→unit / unit→unit), multiple barcodes, keyset search, inventory alerts.
-import { audit, getDb, getShop, keysetPage, moveStock, round2 } from '../db';
+import { audit, getDb, getShop, keysetPage, moveStock, NEXT_PRODUCT_UPDATED_AT_SQL, round2 } from '../db';
+import { syncSoon } from '../cloud/sync';
 import { AppError } from '../errors';
 import { handle, pageLimit } from '../ipc/registry';
 import { bool, id as vId, num, oneOf, optDate, optStr, str } from '../lib/validate';
@@ -167,8 +168,8 @@ function saveProduct(input: ProductInput, user: SessionUser): Product {
     if (isNew) {
       const r = conn
         .prepare(
-          `INSERT INTO products(name, category, type, barcode, units_per_carton, carton_price, purchase_price, selling_price, min_stock, expiry, is_quick, search_key)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO products(name, category, type, barcode, units_per_carton, carton_price, purchase_price, selling_price, min_stock, expiry, is_quick, search_key, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_PRODUCT_UPDATED_AT_SQL})`,
         )
         .run(name, category, type, barcodes[0] ?? null, upc, cartonPrice, purchasePrice, sellingPrice, minStock, expiry, isQuick ? 1 : 0, searchKey);
       pid = Number(r.lastInsertRowid);
@@ -182,7 +183,7 @@ function saveProduct(input: ProductInput, user: SessionUser): Product {
       conn
         .prepare(
           `UPDATE products SET name = ?, category = ?, type = ?, barcode = ?, units_per_carton = ?, carton_price = ?, purchase_price = ?,
-             selling_price = ?, min_stock = ?, expiry = ?, is_quick = ?, search_key = ?, updated_at = datetime('now','localtime') WHERE id = ?`,
+             selling_price = ?, min_stock = ?, expiry = ?, is_quick = ?, search_key = ?, updated_at = ${NEXT_PRODUCT_UPDATED_AT_SQL} WHERE id = ?`,
         )
         .run(name, category, type, barcodes[0] ?? null, upc, cartonPrice, purchasePrice, sellingPrice, minStock, expiry, isQuick ? 1 : 0, searchKey, pid);
       const changes: Record<string, [unknown, unknown]> = {};
@@ -245,7 +246,11 @@ export function registerProducts(): void {
     ).map((r) => r.category),
   );
 
-  handle<ProductInput, Product>('products:save', {}, (a, { user }) => saveProduct(a ?? ({} as ProductInput), user!));
+  handle<ProductInput, Product>('products:save', {}, (a, { user }) => {
+    const product = saveProduct(a ?? ({} as ProductInput), user!);
+    syncSoon();
+    return product;
+  });
 
   handle<{ id: number }, true>('products:delete', { perm: 'products.delete' }, (a, { user }) => {
     const pid = vId(a?.id);
@@ -253,10 +258,11 @@ export function registerProducts(): void {
     if (!r || !r.active) throw new AppError('NOT_FOUND', 'المنتج غير موجود');
     const conn = getDb();
     conn.transaction(() => {
-      conn.prepare("UPDATE products SET active = 0, is_quick = 0, updated_at = datetime('now','localtime') WHERE id = ?").run(pid);
+      conn.prepare(`UPDATE products SET active = 0, is_quick = 0, updated_at = ${NEXT_PRODUCT_UPDATED_AT_SQL} WHERE id = ?`).run(pid);
       conn.prepare('DELETE FROM product_barcodes WHERE product_id = ?').run(pid);
       audit(user!.id, 'product.delete', 'product', pid, { name: r.name, stock: r.stock });
     })();
+    syncSoon();
     return true;
   });
 
@@ -272,6 +278,7 @@ export function registerProducts(): void {
         moveStock(pid, delta, 'adjust', null, user!.id, note || 'جرد');
         audit(user!.id, 'product.stock_adjust', 'product', pid, { name: r.name, from: r.stock, to: newStock, note });
       })();
+      syncSoon();
     }
     return toProduct(getProductRow(pid)!, canSeeCost(user));
   });

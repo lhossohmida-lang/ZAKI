@@ -1,0 +1,6 @@
+{
+  "appId": "alma.app",
+  "appName": "shop",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false }
+}

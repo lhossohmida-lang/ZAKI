@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Clock, LogIn, LogOut, Pencil, Plus, Users, Wallet } from 'lucide-react';
-import type { Employee, EmployeeInput, PayType, Shift, WageRow } from '../../shared/types';
+import { Barcode, CalendarDays, CheckCircle2, CircleDashed, Pencil, Plus, Printer, RefreshCw, Users, Wallet } from 'lucide-react';
+import type { Employee, EmployeeInput, PayType, WageRow } from '../../shared/types';
 import { api } from '../lib/api';
-import { useAsync, usePaged } from '../lib/hooks';
+import { useAsync } from '../lib/hooks';
 import { useShop } from '../context/ShopContext';
 import { useFeedback } from '../components/Feedback';
 import { Modal } from '../components/Modal';
 import { DateRangeBar, Empty, Field, Input, NumberInput, PageHeader, Select, Spinner, Tabs, Toggle, cx, initialRange, numStr, toNum } from '../components/ui';
-import { VirtualTable, type Column } from '../components/VirtualTable';
+import { AttendanceCalendar, CardsPreview, workerCardsHtml } from './employees/WorkerCards';
 
 const PAY: Record<PayType, string> = { hourly: 'بالساعة', daily: 'يومي', monthly: 'شهري' };
 
@@ -72,8 +72,8 @@ function EmployeeForm({ emp, open, onClose, onSaved }: { emp: Employee | null; o
         </Field>
         <Field label="نوع الأجر">
           <Select value={String(f.payType)} onChange={(e) => s('payType')(e.target.value)}>
-            <option value="hourly">بالساعة</option>
-            <option value="daily">أجر يومي ثابت</option>
+            {f.payType === 'hourly' && <option value="hourly">بالساعة (قديم)</option>}
+            <option value="daily">أجر يومي (يُحسب كل يوم مسح فيه بطاقته)</option>
             <option value="monthly">راتب شهري</option>
           </Select>
         </Field>
@@ -99,44 +99,78 @@ function EmployeeForm({ emp, open, onClose, onSaved }: { emp: Employee | null; o
 }
 
 export default function Employees() {
-  const { money } = useShop();
+  const { money, shop } = useShop();
   const fb = useFeedback();
-  const [tab, setTab] = useState<'staff' | 'shifts' | 'wages'>('staff');
+  const [tab, setTab] = useState<'staff' | 'wages'>('staff');
   const list = useAsync(() => api('employees:list', { includeInactive: true }), []);
   const [form, setForm] = useState<{ open: boolean; emp: Employee | null }>({ open: false, emp: null });
   const [range, setRange] = useState(initialRange('month'));
-  const shifts = usePaged((cursor) => api('employees:shifts', { from: range.from, to: range.to, cursor, limit: 60 }), [range.from, range.to, tab]);
   const wages = useAsync(() => (tab === 'wages' ? api('employees:wages', { from: range.from, to: range.to }) : Promise.resolve([] as WageRow[])), [tab, range.from, range.to]);
   const [pay, setPay] = useState<WageRow | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payCash, setPayCash] = useState(true);
+  const [cal, setCal] = useState<Employee | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
 
-  const clock = async (e: Employee) => {
+  // a worker scanned his card somewhere in the app → refresh "present today"
+  useEffect(() => {
+    const h = () => void list.reload();
+    window.addEventListener('shoppos:attendance-changed', h);
+    return () => window.removeEventListener('shoppos:attendance-changed', h);
+  }, [list]);
+
+  const staff = useMemo(() => list.data ?? [], [list.data]);
+  const active = staff.filter((e) => e.active);
+  const presentCount = active.filter((e) => e.presentToday).length;
+  const togglePick = (id: number) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const allPicked = active.length > 0 && active.every((e) => picked.has(e.id));
+
+  const [previewCards, setPreviewCards] = useState<Employee[] | null>(null);
+  // first a preview of the cards, then print from there
+  const printCards = () => {
+    const emps = staff.filter((e) => picked.has(e.id));
+    if (emps.length) setPreviewCards(emps);
+  };
+  const doPrint = async (target: 'a4' | 'receipt') => {
+    if (!previewCards) return;
     try {
-      const u = await api('employees:clock', { id: e.id });
-      fb.success(u.openShiftId ? `${e.name}: تسجيل دخول` : `${e.name}: تسجيل خروج`);
+      if (target === 'receipt') {
+        const r = await api('print:workerCards', { ids: previewCards.map((e) => e.id) });
+        fb.success(`أُرسلت ${r.cards} بطاقة لطابعة الوصل`);
+      } else await api('print:html', { html: workerCardsHtml(previewCards, shop) });
+      setPreviewCards(null);
+    } catch (e) {
+      fb.error(e);
+    }
+  };
+  const newCard = async (e: Employee) => {
+    const ok = await fb.confirm({
+      title: 'بطاقة جديدة',
+      message: `توليد باركود جديد لـ«${e.name}»؟ البطاقة القديمة لن تعمل بعد الآن (استعمله عند ضياع البطاقة).`,
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api('employees:newCard', { id: e.id });
+      fb.success('تم توليد بطاقة جديدة — اطبعها');
       void list.reload();
     } catch (err) {
       fb.error(err);
     }
   };
 
-  const shiftCols = useMemo<Column<Shift>[]>(
-    () => [
-      { key: 'n', title: 'العامل', width: '1.5fr', render: (s) => s.employeeName },
-      { key: 'i', title: 'الدخول', width: '150px', render: (s) => <span className="num text-xs">{s.clockIn}</span> },
-      { key: 'o', title: 'الخروج', width: '150px', render: (s) => (s.clockOut ? <span className="num text-xs">{s.clockOut}</span> : <span className="badge bg-emerald-50 text-emerald-700">يعمل الآن</span>) },
-      { key: 'h', title: 'الساعات', width: '90px', render: (s) => <span className="num">{s.hours == null ? '—' : numStr(s.hours)}</span> },
-    ],
-    [],
-  );
-
   return (
     <div className="flex h-full flex-col p-5">
       <PageHeader
         title="العمال"
         icon={<Users size={20} />}
-        sub="الحضور، الساعات، والأجور"
+        sub="بطاقات الحضور بالباركود، تقويم الحضور، والأجور"
         actions={
           <button className="btn btn-primary" onClick={() => setForm({ open: true, emp: null })}>
             <Plus size={16} /> عامل جديد
@@ -149,47 +183,88 @@ export default function Employees() {
           onChange={setTab}
           items={[
             { value: 'staff', label: 'العمال والحضور' },
-            { value: 'shifts', label: 'الورديات' },
             { value: 'wages', label: 'الأجور' },
           ]}
         />
-        {tab !== 'staff' && <DateRangeBar value={range} onChange={setRange} />}
+        {tab === 'wages' && <DateRangeBar value={range} onChange={setRange} />}
+        {tab === 'staff' && (
+          <>
+            <span className="badge bg-emerald-50 text-emerald-700" data-test="present-count">
+              حاضر اليوم: <span className="num">{presentCount}</span> / <span className="num">{active.length}</span>
+            </span>
+            <span className="mx-auto" />
+            <button className="btn btn-ghost btn-sm" onClick={() => setPicked(allPicked ? new Set() : new Set(active.map((e) => e.id)))}>
+              {allPicked ? 'إلغاء التحديد' : 'تحديد الكل'}
+            </button>
+            <button className="btn btn-outline" onClick={printCards} disabled={picked.size === 0} data-test="print-cards">
+              <Printer size={16} /> طباعة البطاقات {picked.size > 0 && <span className="num">({picked.size})</span>}
+            </button>
+          </>
+        )}
       </div>
 
       {tab === 'staff' && (
-        <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2 xl:grid-cols-3">
-          {(list.data ?? []).length === 0 && !list.loading && <Empty text="لا عمال بعد" />}
-          {(list.data ?? []).map((e) => (
-            <div key={e.id} className={cx('card p-4', !e.active && 'opacity-50')}>
-              <div className="mb-2 flex items-start justify-between">
-                <div>
-                  <div className="font-bold">{e.name}</div>
-                  <div className="text-xs text-slate-500">
-                    {PAY[e.payType]} — <span className="num">{money(e.payType === 'hourly' ? e.hourlyRate : e.payType === 'daily' ? e.fixedDaily : e.monthlySalary)}</span>
+        <>
+          <p className="mb-3 rounded-2xl bg-clay-butter/60 px-4 py-2 text-xs text-slate-700">
+            <Barcode size={13} className="me-1 inline" /> العامل يمسح بطاقته بماسح الباركود في أي شاشة (حتى شاشة الدخول) فيُسجَّل حاضراً اليوم مرة واحدة ويُحسب له أجر اليوم.
+          </p>
+          <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2 xl:grid-cols-3">
+            {staff.length === 0 && !list.loading && <Empty text="لا عمال بعد" />}
+            {staff.map((e) => (
+              <div
+                key={e.id}
+                data-test="worker-card"
+                data-name={e.name}
+                onClick={() => setCal(e)}
+                className={cx('card cursor-pointer p-4 transition hover:-translate-y-0.5', !e.active && 'opacity-50', picked.has(e.id) && 'ring-2 ring-brand-500')}
+              >
+                <div className="mb-2 flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-4 w-4 accent-brand-600"
+                    checked={picked.has(e.id)}
+                    onClick={(ev) => ev.stopPropagation()}
+                    onChange={() => togglePick(e.id)}
+                    title="تحديد لطباعة البطاقة"
+                    data-test="pick-worker"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-bold">{e.name}</div>
+                    <div className="text-xs text-slate-500">
+                      {PAY[e.payType]} — <span className="num">{money(e.payType === 'hourly' ? e.hourlyRate : e.payType === 'daily' ? e.fixedDaily : e.monthlySalary)}</span>
+                    </div>
                   </div>
+                  <button className="rounded p-1 text-slate-400 hover:bg-slate-100" onClick={(ev) => (ev.stopPropagation(), setForm({ open: true, emp: e }))} title="تعديل">
+                    <Pencil size={15} />
+                  </button>
                 </div>
-                <button className="rounded p-1 text-slate-400 hover:bg-slate-100" onClick={() => setForm({ open: true, emp: e })}>
-                  <Pencil size={15} />
-                </button>
+                {e.presentToday ? (
+                  <div className="mb-2 flex items-center gap-1 text-sm font-semibold text-emerald-700">
+                    <CheckCircle2 size={15} /> حاضر اليوم
+                  </div>
+                ) : (
+                  <div className="mb-2 flex items-center gap-1 text-sm text-slate-400">
+                    <CircleDashed size={15} /> لم يحضر بعد اليوم
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                  <span className="flex items-center gap-1">
+                    <Barcode size={13} /> <span className="num" dir="ltr">{e.cardCode}</span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <button className="flex items-center gap-1 hover:text-slate-800" onClick={(ev) => (ev.stopPropagation(), newCard(e))} title="بطاقة جديدة (عند الضياع)">
+                      <RefreshCw size={12} />
+                    </button>
+                    <span className="flex items-center gap-1 text-brand-700">
+                      <CalendarDays size={13} /> السجل
+                    </span>
+                  </span>
+                </div>
               </div>
-              {e.openShiftId ? (
-                <div className="mb-2 flex items-center gap-1 text-xs text-emerald-700">
-                  <Clock size={13} /> يعمل منذ <span className="num">{e.openShiftStart?.slice(11, 16)}</span>
-                </div>
-              ) : (
-                <div className="mb-2 text-xs text-slate-400">غير حاضر</div>
-              )}
-              {e.active && (
-                <button className={cx('btn w-full', e.openShiftId ? 'btn-outline text-red-600' : 'btn-primary')} onClick={() => clock(e)}>
-                  {e.openShiftId ? <LogOut size={15} /> : <LogIn size={15} />} {e.openShiftId ? 'تسجيل خروج' : 'تسجيل دخول'}
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </>
       )}
-
-      {tab === 'shifts' && <VirtualTable columns={shiftCols} rows={shifts.rows} rowKey={(s) => s.id} hasMore={shifts.hasMore} loading={shifts.loading} loadMore={shifts.loadMore} emptyText="لا ورديات في هذه الفترة" />}
 
       {tab === 'wages' && (
         <div className="card overflow-hidden">
@@ -242,6 +317,8 @@ export default function Employees() {
         </div>
       )}
 
+      <CardsPreview emps={previewCards} onClose={() => setPreviewCards(null)} onPrint={doPrint} />
+      <AttendanceCalendar emp={cal} onClose={() => setCal(null)} onChanged={() => void list.reload()} />
       <EmployeeForm
         open={form.open}
         emp={form.emp}

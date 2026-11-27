@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Printer, RefreshCw, Save, Settings as SettingsIcon, Store, Tag, Users } from 'lucide-react';
+import { Cloud, Printer, RefreshCw, Save, Settings as SettingsIcon, Store, Tag, Users } from 'lucide-react';
 import type { Permission } from '../../../shared/permissions';
 import type { PrinterInfo, PrinterSettings, ShopSettings } from '../../../shared/types';
 import { api } from '../../lib/api';
@@ -10,8 +10,9 @@ import { Field, Input, NumberInput, PageHeader, Select, Spinner, Splash, Tabs, T
 import { PermissionPicker } from '../Users';
 import { ReceiptEditor } from './ReceiptEditor';
 import { LabelEditor } from './LabelEditor';
+import { CloudTab } from './CloudTab';
 
-type Tab = 'shop' | 'printer' | 'receipt' | 'label' | 'perms';
+type Tab = 'shop' | 'printer' | 'receipt' | 'label' | 'cloud' | 'perms';
 
 function ShopTab() {
   const { shop, refresh } = useShop();
@@ -192,6 +193,7 @@ export default function Settings() {
             { value: 'printer', label: <span className="flex items-center gap-1.5"><Printer size={14} /> الطابعة</span> },
             { value: 'receipt', label: 'محرر الوصل' },
             { value: 'label', label: <span className="flex items-center gap-1.5" data-test="tab-label"><Tag size={14} /> الملصقات (التيكت)</span> },
+            { value: 'cloud', label: <span className="flex items-center gap-1.5" data-test="tab-cloud"><Cloud size={14} /> السحابة والذكاء الاصطناعي</span> },
             ...(isAdmin ? [{ value: 'perms' as Tab, label: <span className="flex items-center gap-1.5"><Users size={14} /> صلاحيات العامل الافتراضية</span> }] : []),
           ]}
         />
@@ -201,6 +203,7 @@ export default function Settings() {
         {tab === 'printer' && (printer ? <PrinterTab p={printer} setP={setPrinter} /> : <Splash />)}
         {tab === 'receipt' && (printer ? <ReceiptEditor paperWidthMm={printer.paperWidthMm} bottomFeedMm={printer.bottomFeedMm} /> : <Splash />)}
         {tab === 'label' && <LabelEditor />}
+        {tab === 'cloud' && <CloudTab />}
         {tab === 'perms' && isAdmin && <PermsTab />}
       </div>
     </div>

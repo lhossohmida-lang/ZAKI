@@ -1,7 +1,7 @@
 {
   "name": "shop-pos",
   "productName": "ShopPOS",
-  "version": "0.1.2",
+  "version": "0.2.2",
   "description": "نقطة بيع وإدارة مخزون أوفلاين — Windows 7+",
   "private": true,
   "main": "dist-electron/electron/main.js",
@@ -17,6 +17,11 @@
     "icon": "electron scripts/make-icon.cjs",
     "smoke": "npm run build:electron && electron . --smoke",
     "e2e": "npm run build && node scripts/e2e.mjs",
+    "e2e:cloud": "npm run build && node scripts/e2e-cloud.mjs",
+    "emulators": "firebase-tools emulators:start --only auth,firestore --project lma-a80d9",
+    "apk": "cd mobile && npm run build && npx cap sync android && cd android && gradlew.bat assembleDebug",
+    "build:customer": "cd mobile && npm run build:customer",
+    "deploy:customer": "npm run build:customer && firebase deploy --only hosting,firestore:rules --project lma-a80d9",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json --noEmit"
   },
   "build": {
@@ -69,6 +74,7 @@
     "@fontsource/cairo": "^5.3.0",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^18.19.130",
+    "@types/qrcode": "^1.5.5",
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
     "@types/react-window": "^1.8.8",
@@ -82,6 +88,7 @@
     "electron-builder": "^24.13.3",
     "lucide-react": "^1.77.0",
     "postcss": "^8.5.33",
+    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.30.6",

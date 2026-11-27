@@ -1,0 +1,61 @@
+rules_version = '2';
+// ShopPOS. Everything of a shop lives under shops/{shop}/ where {shop} = the owner's account uid.
+//  - owner (PC + admin phone): everything in his shop.
+//  - worker phones (paired from the PC, members/{uid}.active == true): read products + shop info,
+//    create sale / stock requests signed with their own uid, read only their own requests.
+//    No reports, profits, other workers, settings or AI key.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /shops/{shop} {
+      function signedIn() {
+        return request.auth != null;
+      }
+      function isOwner() {
+        return signedIn() && request.auth.uid == shop;
+      }
+      function isWorker() {
+        return signedIn()
+          && exists(/databases/$(database)/documents/shops/$(shop)/members/$(request.auth.uid))
+          && get(/databases/$(database)/documents/shops/$(shop)/members/$(request.auth.uid)).data.active == true;
+      }
+
+      match /{document=**} {
+        allow read, write: if isOwner();
+      }
+
+      match /products/{id} {
+        allow read: if isWorker();
+      }
+      match /public/{id} {
+        allow read: if isWorker();
+      }
+      // Customer price page: public reads are limited to name/category/barcode/price
+      // documents in this separate collection, and only while the owner has enabled it.
+      match /publicCatalog/{catalogId} {
+        allow get: if catalogId == 'info' && resource.data.enabled == true;
+        allow list: if false;
+        allow write: if false;
+
+        match /items/{productId} {
+          allow read: if catalogId == 'info'
+            && get(/databases/$(database)/documents/shops/$(shop)/publicCatalog/info).data.enabled == true;
+          allow write: if false;
+        }
+      }
+      match /members/{uid} {
+        allow read: if signedIn() && request.auth.uid == uid;
+      }
+      match /inbox/{id} {
+        allow read: if isWorker() && resource.data.by == request.auth.uid;
+        allow create: if isWorker()
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.status == 'pending'
+          && request.resource.data.type in ['sale', 'stock_in']
+          && request.resource.data.keys().hasOnly(['type', 'status', 'source', 'supplier', 'note', 'createdAt', 'day', 'items', 'by', 'byName', 'cashReceived'])
+          && request.resource.data.items is list
+          && request.resource.data.items.size() > 0
+          && request.resource.data.items.size() <= 100;
+      }
+    }
+  }
+}

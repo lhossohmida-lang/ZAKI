@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ShieldOff } from 'lucide-react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { CloseAsk } from './auth/CloseAsk';
+import { WorkerCardListener } from './auth/WorkerCardListener';
 import { LoginScreen, SetupScreen } from './auth/LoginScreen';
 import { FeedbackProvider } from './components/Feedback';
 import { Layout } from './components/Layout';
@@ -17,6 +18,7 @@ const PAGES: Record<string, ComponentType> = {
   '/dashboard': Dashboard,
   '/pos': POS,
   '/sales': lazy(() => import('./pages/Sales')),
+  '/assistant': lazy(() => import('./pages/Assistant')),
   '/products': lazy(() => import('./pages/products/Products')),
   '/inventory': lazy(() => import('./pages/Inventory')),
   '/purchases': lazy(() => import('./pages/Purchases')),
@@ -91,6 +93,7 @@ export default function App() {
         <AuthProvider>
           <Gate />
           <CloseAsk />
+          <WorkerCardListener />
         </AuthProvider>
       </ShopProvider>
     </FeedbackProvider>

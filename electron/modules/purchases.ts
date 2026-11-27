@@ -1,5 +1,5 @@
 // Step 6b: purchases / goods receipt (carton logic + weighted-average cost).
-import { addCashMovement, audit, dateRange, getDb, keysetPage, moveStock, round2 } from '../db';
+import { addCashMovement, audit, dateRange, getDb, keysetPage, moveStock, NEXT_PRODUCT_UPDATED_AT_SQL, round2 } from '../db';
 import { AppError } from '../errors';
 import { handle, pageLimit } from '../ipc/registry';
 import { bool, id as vId, num, optStr } from '../lib/validate';
@@ -89,7 +89,7 @@ export function registerPurchases(): void {
         const newSell = l.newSellingPrice != null && l.newSellingPrice !== ('' as unknown) ? num(l.newSellingPrice, `سعر البيع «${p.name}»`, { min: 0 }) : null;
         conn
           .prepare(
-            `UPDATE products SET purchase_price = ?, carton_price = ?, selling_price = COALESCE(?, selling_price), updated_at = datetime('now','localtime') WHERE id = ?`,
+            `UPDATE products SET purchase_price = ?, carton_price = ?, selling_price = COALESCE(?, selling_price), updated_at = ${NEXT_PRODUCT_UPDATED_AT_SQL} WHERE id = ?`,
           )
           .run(Math.round(avg * 10000) / 10000, round2(avg * p.units_per_carton), newSell, p.id);
         moveStock(p.id, qty, 'purchase', purchaseId, user!.id, supplier ? `من ${supplier}` : '');

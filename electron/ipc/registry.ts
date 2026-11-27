@@ -24,23 +24,36 @@ interface HandleOpts {
  * Register an IPC handler. Auth + permission checked HERE, in main —
  * hiding a button in React is UX, this is the real protection.
  */
+type AnyFn = (args: unknown, ctx: HandlerCtx) => unknown;
+const registry = new Map<string, { opts: HandleOpts; fn: AnyFn }>();
+
+function checkAccess(opts: HandleOpts, user: SessionUser | null): void {
+  if (opts.auth !== false && !user) throw new AppError('UNAUTHENTICATED', 'يجب تسجيل الدخول أولاً');
+  if (opts.admin && user?.role !== 'admin') throw new AppError('FORBIDDEN', 'هذه العملية للمدير فقط');
+  if (opts.perm && !hasPermission(user, opts.perm)) throw new AppError('FORBIDDEN', 'ليست لديك صلاحية لهذه العملية');
+}
+
+/**
+ * Same handlers from inside main (cloud sync, AI assistant), with the SAME permission checks
+ * for the given user. Never exposed to the renderer.
+ */
+export async function invokeAs<R = unknown>(user: SessionUser | null, channel: string, args?: unknown): Promise<R> {
+  const h = registry.get(channel);
+  if (!h) throw new AppError('NOT_FOUND', `عملية غير معروفة: ${channel}`);
+  checkAccess(h.opts, user);
+  return (await h.fn(args, { user, event: null as unknown as IpcMainInvokeEvent })) as R;
+}
+
 export function handle<A, R>(
   channel: string,
   opts: HandleOpts,
   fn: (args: A, ctx: HandlerCtx) => R | Promise<R>,
 ): void {
+  registry.set(channel, { opts, fn: fn as AnyFn });
   ipcMain.handle(channel, async (event, args: A): Promise<IpcResult<R>> => {
     try {
       const user = getSession();
-      if (opts.auth !== false && !user) {
-        throw new AppError('UNAUTHENTICATED', 'يجب تسجيل الدخول أولاً');
-      }
-      if (opts.admin && user?.role !== 'admin') {
-        throw new AppError('FORBIDDEN', 'هذه العملية للمدير فقط');
-      }
-      if (opts.perm && !hasPermission(user, opts.perm)) {
-        throw new AppError('FORBIDDEN', 'ليست لديك صلاحية لهذه العملية');
-      }
+      checkAccess(opts, user);
       const data = await fn(args, { user, event });
       return { ok: true, data };
     } catch (err) {

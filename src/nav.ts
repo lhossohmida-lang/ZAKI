@@ -14,6 +14,7 @@ import {
   Settings,
   ShieldCheck,
   ShoppingCart,
+  Sparkles,
   Truck,
   Users,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ export interface NavItem {
 
 export const NAV: NavItem[] = [
   { path: '/dashboard', label: 'لوحة التحكم', icon: LayoutDashboard, group: 'main' },
+  { path: '/assistant', label: 'المساعد الذكي', icon: Sparkles, group: 'main' },
   { path: '/pos', label: 'نقطة البيع', icon: ShoppingCart, perms: ['sell'], group: 'main' },
   { path: '/sales', label: 'المبيعات والمرتجعات', icon: ReceiptText, perms: ['sell', 'reports.view', 'sales.return'], group: 'main' },
   { path: '/products', label: 'المنتجات', icon: Package, group: 'stock' },

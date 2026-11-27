@@ -1,0 +1,15 @@
+node_modules/
+dist/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/app/src/main/assets/public/
+*.apk
+
+dist-worker/
+worker/android/app/build/
+worker/android/build/
+worker/android/.gradle/
+worker/android/local.properties
+worker/android/app/src/main/assets/public/

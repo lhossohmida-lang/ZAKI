@@ -12,6 +12,16 @@ export function normalizeSearch(s: string): string {
     .trim();
 }
 
+/** Normalize camera and pasted barcode text without changing barcode punctuation. */
+export function normalizeBarcode(value: string): string {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .trim();
+}
+
 export function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }

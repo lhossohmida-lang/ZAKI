@@ -9,6 +9,7 @@ import { registerEmployees } from '../modules/employees';
 import { registerReports } from '../modules/reports';
 import { registerPrint } from '../modules/print';
 import { registerBackup } from '../modules/backup';
+import { registerCloud } from '../cloud';
 
 export function registerIpc(opts: { isDev: boolean }): void {
   registerSystemIpc(opts.isDev);
@@ -22,4 +23,5 @@ export function registerIpc(opts: { isDev: boolean }): void {
   registerReports();
   registerPrint();
   registerBackup();
+  registerCloud();
 }

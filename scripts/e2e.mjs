@@ -491,6 +491,107 @@ try {
   check('receipt preview renders with measured height', prevH > 300, `height=${prevH}px`);
   await shot('16-receipt-preview');
 
+  // ───── worker cards: barcode attendance (once a day), calendar, batch card printing ─────
+  const w2 = await invoke('employees:save', { name: 'سليم البائع', phone: '', payType: 'daily', hourlyRate: 0, fixedDaily: 1200, monthlySalary: 0, active: true });
+  const staffList = await invoke('employees:list', { includeInactive: false });
+  const salim = staffList.data.find((e) => e.id === w2.data.id);
+  const karim = staffList.data.find((e) => e.name === 'كريم');
+  check('every worker gets a unique card barcode EMP#######', /^EMP\d{7}$/.test(salim.cardCode) && /^EMP\d{7}$/.test(karim.cardCode) && salim.cardCode !== karim.cardCode, `${salim.cardCode} / ${karim.cardCode}`);
+  // scanner (US) on an AZERTY Windows layout, cursor in the POS search box: must NOT type, must record attendance
+  const cardStrokes = (code) =>
+    [...code].map((ch) =>
+      ch === 'E' ? { key: 'E', code: 'KeyE', vk: 69, shift: true } : ch === 'M' ? { key: '?', code: 'KeyM', vk: 77, shift: true } : ch === 'P' ? { key: 'P', code: 'KeyP', vk: 80, shift: true } : azerty(ch)[0],
+    );
+  await js(`location.hash = '#/pos'`);
+  await waitFor(hasText('السلة'));
+  await js(`document.querySelector('${searchSel}').focus()`);
+  const cartBefore = await js(`document.querySelector('[data-test=cart]').innerText`);
+  await scanKeys(cardStrokes(salim.cardCode));
+  await waitFor(hasText('تم تسجيل حضورك'), 8000);
+  await shot('22-card-scan');
+  const searchVal = await js(`document.querySelector('${searchSel}').value`);
+  check('card scan in POS search box: attendance recorded, nothing typed, cart unchanged', searchVal === '' && (await js(`document.querySelector('[data-test=cart]').innerText`)) === cartBefore, `search="${searchVal}"`);
+  await sleep(300);
+  await scanKeys(cardStrokes(salim.cardCode));
+  await waitFor(hasText('مسجّل اليوم من قبل'), 8000);
+  const today = new Date();
+  const ym = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const attM = await invoke('attendance:month', { employeeId: salim.id, month: ym });
+  check('second scan the same day changes nothing (1 day recorded)', ok(attM) && attM.data.days.length === 1, JSON.stringify(attM.data?.days));
+  const unknown = await invoke('attendance:scan', { code: 'EMP0000000' });
+  check('unknown card rejected', !ok(unknown), unknown.error?.message);
+  const wg = await invoke('employees:wages', { from: ym + '-01', to: ym + '-31' });
+  const salimWage = wg.data.find((x) => x.employeeId === salim.id);
+  check('daily wage = days present × 1200', salimWage && salimWage.days === 1 && salimWage.due === 1200, JSON.stringify(salimWage));
+  // calendar sheet: today green, a past day can be corrected by hand
+  await js(`location.hash = '#/employees'`);
+  await waitFor(`!!document.querySelector('[data-test=worker-card][data-name="سليم البائع"]')`);
+  // slow scanner (150 ms per key) while the focus is on a BUTTON, not a text box → still attendance, button not clicked
+  await js(`[...document.querySelectorAll('button')].find(b => b.innerText.includes('عامل جديد')).focus()`);
+  for (const st of cardStrokes(karim.cardCode)) {
+    await pressStroke(st);
+    await sleep(150);
+  }
+  await key('Enter', 'Enter', 13);
+  await waitFor(hasText('مرحباً كريم'), 8000);
+  await sleep(300);
+  check('slow scan with focus on a button: attendance recorded, button not pressed', (await js(`!document.querySelector('[role=dialog]')`)) === true);
+  check('worker card shows "present today"', (await js(`document.querySelector('[data-test=worker-card][data-name="سليم البائع"]').innerText`)).includes('حاضر اليوم'));
+  await js(`document.querySelector('[data-test=worker-card][data-name="سليم البائع"]').click()`);
+  await waitFor(`!!document.querySelector('[data-test=attendance-calendar] [data-day]')`);
+  const todayIso = attM.data.today;
+  const todayState = await js(`document.querySelector('[data-day="${todayIso}"]').dataset.state`);
+  check('calendar: today is green (present)', todayState === 'present', todayState);
+  await sleep(300);
+  await shot('23-attendance-calendar');
+  await key('Escape', 'Escape', 27);
+  await waitFor(`!document.querySelector('[data-test=attendance-calendar]')`);
+  await sleep(300);
+  // pick 2 workers → one A4 sheet of cards
+  await js(`[...document.querySelectorAll('[data-test=worker-card]')].filter(c => ['سليم البائع','كريم'].includes(c.dataset.name)).forEach(c => c.querySelector('[data-test=pick-worker]').click())`);
+  await sleep(200);
+  pdfCount = pdfFiles().length;
+  await js(`__t.click('[data-test=print-cards]')`);
+  await waitFor(`!!document.querySelector('iframe[title=cards-preview]')?.contentDocument?.querySelectorAll('.card').length`);
+  await sleep(400);
+  const previewCards = await js(`[...document.querySelector('iframe[title=cards-preview]').contentDocument.querySelectorAll('.card .name')].map(n => n.textContent)`);
+  check('card preview shows the 2 cards before printing', previewCards.length === 2 && previewCards.includes('كريم') && previewCards.includes('سليم البائع'), previewCards.join(', '));
+  check('nothing printed before confirming the preview', pdfFiles().length === pdfCount);
+  await shot('24-cards-preview');
+  await js(`__t.click('[data-test=cards-print]')`);
+  pdf = await nextPdf(pdfCount);
+  check('2 worker cards printed on one A4 sheet', pdf.pages === 1 && Math.abs(pdf.w - 210) < 2 && Math.abs(pdf.h - 297) < 2, JSON.stringify(pdf));
+  // same cards on the receipt printer (80 mm roll, height measured)
+  await waitFor(`!document.querySelector('iframe[title=cards-preview]')`);
+  await js(`__t.click('[data-test=print-cards]')`);
+  await waitFor(`!!document.querySelector('[data-test=cards-receipt]')`);
+  await js(`__t.click('[data-test=cards-receipt]')`);
+  await waitFor(`document.querySelector('iframe[title=cards-preview]')?.contentDocument?.querySelectorAll('.card .name').length === 2`);
+  await sleep(400);
+  await shot('26-cards-receipt-preview');
+  pdfCount = pdfFiles().length;
+  await js(`__t.click('[data-test=cards-print]')`);
+  pdf = await nextPdf(pdfCount);
+  check('worker cards on the receipt printer: 80 mm roll, one page', pdf.pages === 1 && Math.abs(pdf.w - 80) < 1 && pdf.h > 60 && pdf.h < 200, JSON.stringify(pdf));
+  await js(`location.hash = '#/settings'`);
+  await waitFor(`!!document.querySelector('[data-test=tab-label]')`);
+
+  // pasting the Gemini key: Ctrl+V and the «لصق» button (Windows clipboard)
+  spawnSync('powershell.exe', ['-NoProfile', '-Command', "Set-Clipboard -Value 'AIzaTestPasteKey-1234567890abcdef'"]);
+  await js(`document.querySelector('[data-test=tab-cloud]').click()`);
+  await waitFor(`!!document.querySelector('[data-test=gemini-key]')`);
+  await js(`document.querySelector('[data-test=gemini-key]').focus()`);
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 2 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 2 });
+  await sleep(200);
+  check('Ctrl+V pastes into the Gemini key box', (await js(`document.querySelector('[data-test=gemini-key]').value`)) === 'AIzaTestPasteKey-1234567890abcdef');
+  await js(`(() => { const el = document.querySelector('[data-test=gemini-key]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ''); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await js(`__t.click('[data-test=paste-key]')`);
+  await sleep(300);
+  check('«لصق» button pastes the clipboard', (await js(`document.querySelector('[data-test=gemini-key]').value`)) === 'AIzaTestPasteKey-1234567890abcdef');
+  await shot('25-cloud-settings');
+  await js(`document.querySelector('[data-test=tab-label]').click()`);
+
   // label designer: change the size, save, print from the inventory page
   await js(`document.querySelector('[data-test=tab-label]').click()`);
   await waitFor(`!!document.querySelector('[data-test=label-editor] [data-el=price]')`);
@@ -520,7 +621,7 @@ try {
   check('label job capped at 1000', !ok(tooMany) && tooMany.error.code === 'VALIDATION', tooMany.error?.message);
 
   const info = await invoke('system:info');
-  check('schema version 2, WAL', info.data.schemaVersion === 2 && info.data.journalMode === 'wal');
+  check('schema version 3, WAL', info.data.schemaVersion === 3 && info.data.journalMode === 'wal');
   const backups = await invoke('backup:list');
   check('automatic daily backup created', ok(backups) && backups.data.some((b) => b.name.startsWith('auto-')), backups.data?.map((b) => b.name).join(','));
   const printers = await invoke('printers:list');

@@ -5,6 +5,18 @@ import type * as T from './types';
 
 export type { Page, PageRequest } from './types';
 
+export interface CloudStatus {
+  linked: boolean;
+  email: string;
+  lastSync: string | null;
+  lastError: string | null;
+  syncing: boolean;
+  initialUploadDone: boolean;
+  customerCatalogEnabled: boolean;
+  customerCatalogReady: boolean;
+  customerCatalogUrl: string;
+}
+
 export interface IpcError {
   code: 'UNAUTHENTICATED' | 'FORBIDDEN' | 'VALIDATION' | 'NOT_FOUND' | 'CONFLICT' | 'INTERNAL';
   message: string;
@@ -51,6 +63,7 @@ export interface ApiChannels {
   'auth:logout': C<void, true>;
   'auth:knownUsers': C<void, { username: string; fullName: string }[]>;
   /** reply to the "stay signed in?" card shown when closing: true/false = close, null = cancel */
+  'app:clipboardText': C<void, string>;
   'app:closeAnswer': C<{ remember: boolean | null }, true>;
   'auth:changePassword': C<{ current: string; next: string }, true>;
   'users:list': C<void, T.UserRow[]>;
@@ -114,6 +127,10 @@ export interface ApiChannels {
   'employees:clock': C<{ id: number }, T.Employee>;
   'employees:shifts': C<{ employeeId?: number | null } & T.PageRequest & T.DateRange, T.Page<T.Shift>>;
   'employees:wages': C<T.DateRange, T.WageRow[]>;
+  'employees:newCard': C<{ id: number }, T.Employee>;
+  'attendance:scan': C<{ code: string }, T.AttendanceScan>;
+  'attendance:set': C<{ employeeId: number; day: string; present: boolean }, true>;
+  'attendance:month': C<{ employeeId: number; month: string }, T.AttendanceMonth>;
   'employees:pay': C<{ id: number; amount: number; note: string; payFromCash: boolean } & T.DateRange, true>;
 
   // reports
@@ -130,10 +147,22 @@ export interface ApiChannels {
   'print:receipt': C<{ saleId: number }, true>;
   'print:test': C<{ template?: T.ReceiptTemplate | null }, true>;
   'print:html': C<{ html: string; landscape?: boolean }, true>;
+  'print:workerCards': C<{ ids: number[] }, { cards: number }>;
   'print:labels': C<{ items: T.LabelPrintItem[] }, { labels: number }>;
   'print:labelTest': C<{ template: T.LabelTemplate }, true>;
 
   // backup
+  'cloud:status': C<void, CloudStatus>;
+  'cloud:link': C<{ email: string; password: string; create: boolean }, CloudStatus>;
+  'cloud:unlink': C<void, CloudStatus>;
+  'cloud:syncNow': C<void, CloudStatus>;
+  'cloud:setCustomerCatalog': C<{ enabled: boolean }, CloudStatus>;
+  'cloud:workerPhones': C<void, { userId: number; username: string; fullName: string; active: boolean; paired: boolean; pairedAt: string | null }[]>;
+  'cloud:pairWorker': C<{ userId: number }, { code: string; fullName: string }>;
+  'cloud:unpairWorker': C<{ userId: number }, true>;
+  'ai:settings': C<void, T.AiSettings>;
+  'ai:saveSettings': C<{ apiKey?: string | null; shareWithPhone?: boolean }, T.AiSettings>;
+  'ai:ask': C<{ history: T.AiMessage[]; question: string }, { answer: string; tools: string[]; model: string }>;
   'backup:export': C<void, { path: string } | null>;
   'backup:import': C<void, true | null>;
   'backup:list': C<void, T.BackupFile[]>;
