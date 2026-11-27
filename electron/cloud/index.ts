@@ -5,7 +5,7 @@ import type { AiMessage, AiSettings } from '../../shared/types';
 import { CloudError } from './firebase';
 import { cloudStatus, link, ownerSession, setCustomerCatalog, syncNow, unlink, startCloudSync, type CloudStatus } from './sync';
 import { pairWorker, unpairWorker, workerPhones, type WorkerPhone } from './workers';
-import { aiSettings, ask, saveAiSettings } from './gemini';
+import { aiSettings, ask, saveAiSettings, transcribeAudio } from './gemini';
 
 /** Network errors → readable message for the UI (never INTERNAL). */
 async function friendly<T>(fn: () => Promise<T> | T): Promise<T> {
@@ -52,6 +52,9 @@ export function registerCloud(): void {
   handle<{ apiKey?: string | null; shareWithPhone?: boolean }, AiSettings>('ai:saveSettings', { admin: true }, (a, { user }) => friendly(() => saveAiSettings(a ?? {}, user!)));
   handle<{ history: AiMessage[]; question: string }, { answer: string; tools: string[]; model: string }>('ai:ask', {}, (a, { user }) =>
     friendly(() => ask(user!, Array.isArray(a?.history) ? a.history : [], a?.question)),
+  );
+  handle<{ mimeType: string; audioBase64: string }, { text: string }>('ai:transcribe', {}, (a) =>
+    friendly(() => transcribeAudio({ mimeType: a?.mimeType, audioBase64: a?.audioBase64 })),
   );
 }
 

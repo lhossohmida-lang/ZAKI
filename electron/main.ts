@@ -41,7 +41,7 @@ function lockDownSession(): void {
     const allowed = isDev && /^(https?|wss?):\/\/(127\.0\.0\.1|localhost):5173\//.test(details.url);
     cb({ cancel: !allowed });
   });
-  // Camera allowed (barcode scanning). Everything else denied.
+  // Camera and microphone are used only after an explicit in-app action (barcode scan or voice question).
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'));
   ses.setPermissionCheckHandler((_wc, permission) => permission === 'media');
 }

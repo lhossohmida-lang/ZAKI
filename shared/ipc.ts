@@ -163,6 +163,7 @@ export interface ApiChannels {
   'ai:settings': C<void, T.AiSettings>;
   'ai:saveSettings': C<{ apiKey?: string | null; shareWithPhone?: boolean }, T.AiSettings>;
   'ai:ask': C<{ history: T.AiMessage[]; question: string }, { answer: string; tools: string[]; model: string }>;
+  'ai:transcribe': C<{ mimeType: string; audioBase64: string }, { text: string }>;
   'backup:export': C<void, { path: string } | null>;
   'backup:import': C<void, true | null>;
   'backup:list': C<void, T.BackupFile[]>;

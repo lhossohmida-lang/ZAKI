@@ -9,6 +9,7 @@ import type { SessionUser } from '../../shared/permissions';
 import type { AiMessage, AiSettings } from '../../shared/types';
 import { CloudError, httpJson } from './firebase';
 import { readSecret, writeSecret, deleteSecret } from '../lib/secrets';
+import { ALGERIAN_DARIJA_GLOSSARY_TEXT } from '../../shared/algerianDialect';
 
 const SECRET = 'gemini';
 const PREFS = 'ai_settings';
@@ -40,13 +41,13 @@ export function geminiConfigForPhone(): { apiKey: string; models: string[] } {
 }
 
 // ───────────── Gemini REST ─────────────
-type Part = { text?: string; functionCall?: { id?: string; name: string; args?: Record<string, unknown> }; functionResponse?: { id?: string; name: string; response: unknown }; thoughtSignature?: string };
+type Part = { text?: string; inlineData?: { mimeType: string; data: string }; functionCall?: { id?: string; name: string; args?: Record<string, unknown> }; functionResponse?: { id?: string; name: string; response: unknown }; thoughtSignature?: string };
 interface Content {
   role: 'user' | 'model';
   parts: Part[];
 }
 
-export async function geminiGenerate(body: Record<string, unknown>, key = readSecret<string>(SECRET) ?? ''): Promise<{ parts: Part[]; model: string }> {
+export async function geminiGenerate(body: Record<string, unknown>, key = readSecret<string>(SECRET) ?? '', retryBadRequest = false): Promise<{ parts: Part[]; model: string }> {
   if (!key) throw new CloudError('أدخل مفتاح Gemini في الإعدادات ← السحابة والذكاء الاصطناعي');
   let last: unknown = null;
   for (const model of GEMINI_MODELS) {
@@ -64,7 +65,7 @@ export async function geminiGenerate(body: Record<string, unknown>, key = readSe
       } catch (e) {
         last = e;
         const st = e instanceof CloudError ? e.status : 0;
-        if (st === 400 || st === 401 || st === 403) throw new CloudError(st === 400 ? 'طلب مرفوض من Gemini: ' + (e as Error).message : 'مفتاح Gemini غير صالح أو موقوف', st);
+        if (st === 401 || st === 403 || (st === 400 && !retryBadRequest)) throw new CloudError(st === 400 ? 'طلب مرفوض من Gemini: ' + (e as Error).message : 'مفتاح Gemini غير صالح أو موقوف', st);
         if (st === 503 || st === 500) {
           if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
           continue;
@@ -74,7 +75,26 @@ export async function geminiGenerate(body: Record<string, unknown>, key = readSe
     }
   }
   const st = last instanceof CloudError ? last.status : 0;
-  throw new CloudError(st === 429 ? 'انتهت الحصة المجانية اليومية لـ Gemini — حاول غداً' : 'خدمة Gemini مشغولة أو لا يوجد إنترنت — حاول بعد قليل', st);
+  throw new CloudError(st === 429 ? 'انتهت الحصة المجانية اليومية لـ Gemini — حاول غداً' : st === 400 && retryBadRequest ? 'لم يقبل Gemini صيغة التسجيل. أعد التسجيل لمدة أقصر.' : 'خدمة Gemini مشغولة أو لا يوجد إنترنت — حاول بعد قليل', st);
+}
+
+/** Transcribe a short shop-owner voice note without exposing the stored Gemini key to the renderer. */
+export async function transcribeAudio(input: { mimeType: string; audioBase64: string }): Promise<{ text: string }> {
+  const mimeType = String(input?.mimeType ?? '').split(';', 1)[0].trim().toLowerCase();
+  const allowed = new Set(['audio/webm', 'audio/ogg', 'audio/wav', 'audio/mp4', 'audio/mpeg', 'audio/aac']);
+  const data = String(input?.audioBase64 ?? '');
+  if (!allowed.has(mimeType)) throw new CloudError('صيغة الصوت غير مدعومة — أوقف التسجيل وأعد المحاولة');
+  if (!data || data.length > 5_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new CloudError('التسجيل فارغ أو طويل جداً — سجّل سؤالك لمدة أقصر');
+  const { parts } = await geminiGenerate({
+    contents: [{ role: 'user', parts: [
+      { inlineData: { mimeType, data } },
+      { text: `حوّل التسجيل إلى نص فقط، ولا تجب عن السؤال ولا تلخصه. المتحدث جزائري وقد يستعمل الدارجة الجزائرية أو يخلط العربية بالفرنسية. اكتب الكلام كما قصده المتحدث بحروف عربية، وأبقِ أسماء المنتجات والأرقام والباركود كما نُطقت. لا تترجم الفرنسية إن كانت اسماً أو كلمة متداولة. إذا كان الكلام غير واضح فأعد الجزء المسموع فقط ولا تخمّن. استعن بهذا المعجم لتفسير النطق والتهجئات الشائعة:\n${ALGERIAN_DARIJA_GLOSSARY_TEXT}` },
+    ] }],
+    generationConfig: { temperature: 0.1 },
+  }, undefined, true);
+  const text = parts.map((p) => p.text ?? '').join('').trim().slice(0, 2000);
+  if (!text) throw new CloudError('لم أفهم الصوت — جرّب التحدث بوضوح وبجملة أقصر');
+  return { text };
 }
 
 // ───────────── tools (read-only) ─────────────
@@ -150,6 +170,11 @@ function systemPrompt(u: SessionUser): string {
     '- استعمل الأدوات دائماً للحصول على الأرقام. لا تخترع أي رقم أو اسم أو تاريخ. إذا لم تجد المعلومة قل ذلك.',
     '- «اليوم/أمس/هذا الأسبوع/هذا الشهر» حوّلها إلى تواريخ YYYY-MM-DD بنفسك.',
     '- أجب بالعربية، باختصار ووضوح، مع الأرقام والعملة. استعمل قوائم أو جداول Markdown صغيرة عند الحاجة.',
+    '- افهم الدارجة الجزائرية والتهجئات المختلفة ومزجها بالفرنسية. كلمات مثل «شحال/قداه» تعني كم، «واش كاين» تعني ما المتوفر، «درك» تعني الآن، و«ما بقاش/سالا» تعني نفد. استعمل المعجم أدناه، واستنتج المعنى من السياق إذا لم تجد اللفظة حرفياً.',
+    '- إذا سأل المستخدم بالدارجة فأجبه بدارجة جزائرية واضحة ومحترمة؛ وإذا سأل بالفصحى فأجب بالفصحى. لا تصحح لهجته ولا تطلب منه إعادة صياغة مفهومة لك.',
+    '- إذا بقي معنى كلمة محلية ملتبساً بعد قراءة السياق والمعجم، اسأل سؤال توضيح قصيراً بدل افتراض معنى أو إعطاء رقم خاطئ.',
+    'معجم جزائري شائع (اللفظة = المعنى):',
+    ALGERIAN_DARIJA_GLOSSARY_TEXT,
     '- إذا رفضت أداة بسبب الصلاحيات فأخبر المستخدم أن هذه المعلومة غير متاحة لحسابه.',
     '- أنت للقراءة والتحليل فقط: لا تستطيع تعديل البيانات أو البيع.',
   ].join('\n');
