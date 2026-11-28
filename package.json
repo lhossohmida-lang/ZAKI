@@ -1,7 +1,7 @@
 {
   "name": "shop-pos",
   "productName": "ShopPOS",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "نقطة بيع وإدارة مخزون أوفلاين — Windows 7+",
   "private": true,
   "main": "dist-electron/electron/main.js",

@@ -4,6 +4,7 @@ import { miniMarkdown } from '../../../shared/markdown';
 import { useData } from '../data';
 import { ask, transcribeAudio } from '../gemini';
 import { errText } from '../firebase';
+import { requestDevicePermission } from '../nativePermissions';
 import { ErrorBox, Header, Spinner, cx } from '../ui';
 
 type Msg = { role: 'user' | 'assistant'; text: string };
@@ -110,6 +111,11 @@ export default function Assistant() {
       return;
     }
     try {
+      const granted = await requestDevicePermission('microphone');
+      if (!granted) {
+        setErr('لم يُسمح باستعمال الميكروفون. وافق على رسالة الإذن أو فعّله من إعدادات التطبيق.');
+        return;
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
       const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((type) => MediaRecorder.isTypeSupported(type));

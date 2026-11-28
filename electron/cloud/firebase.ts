@@ -168,6 +168,28 @@ export async function getDoc(token: string, path: string): Promise<Record<string
   }
 }
 
+/** List every document path in a collection, following Firestore REST pagination. */
+export async function listCollection(token: string, parent: string, collection: string): Promise<string[]> {
+  const paths: string[] = [];
+  let pageToken = '';
+  do {
+    const query = `?pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
+    const r = await httpJson<{ documents?: { name: string }[]; nextPageToken?: string }>(
+      'GET',
+      `${BASE}/${parent}/${collection}${query}`,
+      undefined,
+      { Authorization: `Bearer ${token}` },
+      60_000,
+    );
+    for (const document of r.documents ?? []) {
+      const path = document.name.split('/documents/')[1];
+      if (path) paths.push(path);
+    }
+    pageToken = r.nextPageToken ?? '';
+  } while (pageToken);
+  return paths;
+}
+
 /** Partial update of some fields. */
 export async function patchDoc(token: string, path: string, data: Record<string, unknown>): Promise<void> {
   const mask = Object.keys(data)

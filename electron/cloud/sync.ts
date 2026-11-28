@@ -9,7 +9,7 @@ import { toSessionUser } from '../modules/auth';
 import { isoDate, normalizeBarcode } from '../../shared/text';
 import type { SessionUser } from '../../shared/permissions';
 import type { CashierRow, Dashboard, CapitalReport, Employee, Page, Product, ReportSummary, SaleDetail, SaleSummary, TopProductRow } from '../../shared/types';
-import { type CloudDashboard, type CloudDay, type CloudProduct, type CloudWorker, type CustomerCatalogProduct, type InboxDoc, type InboxSaleDoc } from '../../shared/cloudConfig';
+import { FACTORY_RESET_CONFIRMATION, type CloudDashboard, type CloudDay, type CloudProduct, type CloudWorker, type CustomerCatalogProduct, type FactoryResetRequest, type InboxDoc, type InboxSaleDoc } from '../../shared/cloudConfig';
 import { hasPermission } from '../../shared/permissions';
 import { userForMember } from './workers';
 import { AuthTokens, CloudError, commit, patchDoc, queryEq, refresh, signIn, Write } from './firebase';
@@ -17,6 +17,7 @@ import { readSecret, writeSecret, deleteSecret } from '../lib/secrets';
 import type { CloudStatus } from '../../shared/ipc';
 export type { CloudStatus };
 import { geminiConfigForPhone } from './gemini';
+import { resetShopFromPhone } from './reset';
 
 const SECRET = 'cloud';
 const STATE = 'cloud_state';
@@ -239,16 +240,17 @@ function productWrites(base: string, st: CloudState): { writes: Write[]; since: 
 }
 
 /** Who sent a request: the owner (no `by`, or his uid) or a paired worker phone → that PC user. */
-function actorFor(doc: InboxDoc & { by?: string }, ownerUid: string, owner: SessionUser): SessionUser {
+function actorFor(doc: { by?: string }, ownerUid: string, owner: SessionUser): SessionUser {
   if (!doc.by || doc.by === ownerUid) return owner;
   const u = userForMember(doc.by);
   if (!u) throw new Error('هاتف غير مربوط أو عامل موقوف — أعد ربط الهاتف من الحاسوب');
   return u;
 }
 
-async function applyStockIn(doc: InboxDoc, actor: SessionUser): Promise<string> {
+async function applyStockIn(doc: InboxDoc, actor: SessionUser): Promise<{ result: string; productIds: number[] }> {
   const canBuy = hasPermission(actor, 'purchases');
   const lines = [];
+  const productIds = new Set<number>();
   let created = 0;
   for (const it of doc.items) {
     let productId = it.productId;
@@ -273,7 +275,10 @@ async function applyStockIn(doc: InboxDoc, actor: SessionUser): Promise<string> 
           isQuick: false,
         });
         created++;
-        if (!canBuy) continue;
+        if (!canBuy) {
+          productIds.add(p.id);
+          continue;
+        }
         productId = p.id;
       }
     }
@@ -303,16 +308,17 @@ async function applyStockIn(doc: InboxDoc, actor: SessionUser): Promise<string> 
         });
       }
     }
+    if (productId) productIds.add(productId);
     lines.push({ productId, cartons: 0, units: Number(it.qty), unitCost: Number(it.unitCost) || 0, newSellingPrice: it.sellPrice ?? null });
   }
-  if (!lines.length) return `تم: ${created} منتج جديد`;
+  if (!lines.length) return { result: `تم: ${created} منتج جديد`, productIds: [...productIds] };
   const p = await invokeAs<{ id: number; total: number }>(actor, 'purchases:create', {
     supplier: String(doc.supplier ?? '').slice(0, 100),
     note: `📱 من الهاتف${actor.role === 'worker' ? ' — ' + actor.fullName : ''}${doc.source === 'invoice' ? ' (صورة فاتورة)' : ''}${doc.note ? ' — ' + String(doc.note).slice(0, 200) : ''}`,
     items: lines,
     payFromCash: false,
   });
-  return `تم: مشتريات رقم ${p.id}${created ? ` + ${created} منتج جديد` : ''}`;
+  return { result: `تم: مشتريات رقم ${p.id}${created ? ` + ${created} منتج جديد` : ''}`, productIds: [...productIds] };
 }
 
 async function applySale(doc: InboxSaleDoc, actor: SessionUser): Promise<string> {
@@ -330,7 +336,7 @@ async function processInbox(tok: string, base: string, ownerUid: string, owner: 
   const pending = await queryEq(tok, base, 'inbox', 'status', 'pending', 30);
   let done = 0;
   for (const [id, raw] of pending) {
-    const doc = raw as unknown as InboxDoc & InboxSaleDoc & { by?: string };
+    const doc = raw as unknown as (InboxDoc | InboxSaleDoc) & { by?: string };
     const st = state()!;
     if (st.inboxDone.includes(id)) {
       await patchDoc(tok, `${base}/inbox/${id}`, { status: 'done' });
@@ -340,17 +346,80 @@ async function processInbox(tok: string, base: string, ownerUid: string, owner: 
       if (!Array.isArray(doc.items) || doc.items.length === 0) throw new Error('طلب فارغ');
       const actor = actorFor(doc, ownerUid, owner);
       let result: string;
-      if (doc.type === 'sale') result = await applySale(doc, actor);
-      else if (doc.type === 'stock_in') result = await applyStockIn(doc, actor);
+      let productIds: number[] = [];
+      if (doc.type === 'sale') result = await applySale(doc as InboxSaleDoc, actor);
+      else if (doc.type === 'stock_in') {
+        const applied = await applyStockIn(doc, actor);
+        result = applied.result;
+        productIds = applied.productIds;
+      }
       else throw new Error('طلب غير معروف');
       saveState({ inboxDone: [...st.inboxDone.slice(-499), id] });
-      await patchDoc(tok, `${base}/inbox/${id}`, { status: 'done', result });
+      await patchDoc(tok, `${base}/inbox/${id}`, {
+        status: 'done',
+        result,
+        ...(doc.type === 'stock_in'
+          ? {
+              printProductIds: productIds,
+              printStatus: doc.printLabels ? (productIds.length ? 'pending' : 'error') : 'none',
+              ...(doc.printLabels && !productIds.length ? { printResult: 'لا توجد منتجات للطباعة' } : {}),
+            }
+          : {}),
+      });
       done++;
     } catch (e) {
       await patchDoc(tok, `${base}/inbox/${id}`, { status: 'error', result: e instanceof Error ? e.message : String(e) }).catch(() => undefined);
     }
   }
   return done;
+}
+
+/** Print requests are independent from stock posting, so printer failures never repeat a purchase. */
+async function processPrintQueue(tok: string, base: string, owner: SessionUser): Promise<number> {
+  const pending = await queryEq(tok, base, 'inbox', 'printStatus', 'pending', 30);
+  let printed = 0;
+  for (const [id, raw] of pending) {
+    const doc = raw as unknown as InboxDoc;
+    if (doc.status !== 'done' || !Array.isArray(doc.printProductIds) || !doc.printProductIds.length) continue;
+    try {
+      await invokeAs(owner, 'print:labels', {
+        items: [...new Set(doc.printProductIds)].map((productId) => ({ productId, copies: 1 })),
+      });
+      await patchDoc(tok, `${base}/inbox/${id}`, { printStatus: 'printed', printResult: 'أرسل الحاسوب الملصقات إلى الطابعة' });
+      printed++;
+    } catch (e) {
+      await patchDoc(tok, `${base}/inbox/${id}`, {
+        printStatus: 'error',
+        printResult: e instanceof Error ? e.message : String(e),
+      }).catch(() => undefined);
+    }
+  }
+  return printed;
+}
+
+type FactoryResetResult = 'none' | 'done' | 'waiting';
+
+/** The manager app can request a global reset; only the PC performs the local database wipe. */
+async function processFactoryReset(tok: string, uid: string, owner: SessionUser): Promise<FactoryResetResult> {
+  const base = `shops/${uid}`;
+  const pending = await queryEq(tok, base, 'factoryResetRequests', 'status', 'pending', 1);
+  const first = pending[0];
+  if (!first) return 'none';
+  const [id, raw] = first;
+  const request = raw as unknown as FactoryResetRequest;
+  if (request.requestedBy !== uid || request.confirmation !== FACTORY_RESET_CONFIRMATION) {
+    await patchDoc(tok, `${base}/factoryResetRequests/${id}`, { status: 'error', error: 'طلب إعادة الضبط غير صالح أو لم يؤكده المدير' }).catch(() => undefined);
+    return 'none';
+  }
+  try {
+    await resetShopFromPhone(tok, uid, id, request as unknown as Record<string, unknown>, owner);
+    return 'done';
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    // Leave it pending so a temporary network or printer-free reset failure retries next cycle.
+    await patchDoc(tok, `${base}/factoryResetRequests/${id}`, { error: message }).catch(() => undefined);
+    return 'waiting';
+  }
 }
 
 let inboxBusy = false;
@@ -360,7 +429,16 @@ async function pollInbox(): Promise<void> {
   inboxBusy = true;
   try {
     const t = await token();
-    const n = await processInbox(t.idToken, `shops/${t.uid}`, t.uid, ownerUser());
+    const owner = ownerUser();
+    const reset = await processFactoryReset(t.idToken, t.uid, owner);
+    if (reset === 'waiting') return;
+    if (reset === 'done') {
+      await syncNow();
+      return;
+    }
+    const base = `shops/${t.uid}`;
+    const n = await processInbox(t.idToken, base, t.uid, owner);
+    await processPrintQueue(t.idToken, base, owner);
     if (n > 0) await syncNow();
   } catch {
     /* offline: next round */
@@ -384,7 +462,7 @@ export async function syncNow(): Promise<CloudStatus> {
     clearTimeout(soonTimer);
     soonTimer = null;
   }
-  const st = state();
+  let st = state();
   if (!st?.uid || !readSecret(SECRET)) return cloudStatus();
   syncing = true;
   try {
@@ -394,8 +472,13 @@ export async function syncNow(): Promise<CloudStatus> {
     const stamp = now().t;
     const today = isoDate();
 
+    const reset = await processFactoryReset(t.idToken, t.uid, owner);
+    if (reset === 'waiting') return cloudStatus();
+    if (reset === 'done') st = state()!;
+
     // inbox first: phone purchases change stock that is uploaded right after
     await processInbox(t.idToken, base, t.uid, owner);
+    await processPrintQueue(t.idToken, base, owner);
 
     const [dash, capital, workers] = await Promise.all([
       invokeAs<Dashboard>(owner, 'reports:dashboard'),

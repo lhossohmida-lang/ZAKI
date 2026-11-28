@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser';
 import { X } from 'lucide-react';
+import { requestDevicePermission } from '../nativePermissions';
 
 export function CameraScanner({ onCode, onClose, title }: { onCode: (code: string) => void; onClose: () => void; title: string }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -9,21 +10,31 @@ export function CameraScanner({ onCode, onClose, title }: { onCode: (code: strin
   useEffect(() => {
     let controls: IScannerControls | null = null;
     let done = false;
-    const reader = new BrowserMultiFormatReader();
-    reader
-      .decodeFromConstraints({ video: { facingMode: 'environment' } }, video.current!, (res) => {
-        if (res && !done) {
-          done = true;
-          controls?.stop();
-          navigator.vibrate?.(60);
-          onCode(res.getText());
+    const start = async () => {
+      try {
+        const granted = await requestDevicePermission('camera');
+        if (done) return;
+        if (!granted) {
+          setErr('لم يُسمح باستعمال الكاميرا. وافق على رسالة الإذن أو فعّل الكاميرا من إعدادات التطبيق.');
+          return;
         }
-      })
-      .then((c) => {
-        controls = c;
-        if (done) c.stop();
-      })
-      .catch(() => setErr('تعذّر فتح الكاميرا: اسمح للتطبيق باستعمال الكاميرا من إعدادات الهاتف'));
+        const target = video.current;
+        if (!target) return;
+        const reader = new BrowserMultiFormatReader();
+        controls = await reader.decodeFromConstraints({ video: { facingMode: 'environment' } }, target, (res) => {
+          if (res && !done) {
+            done = true;
+            controls?.stop();
+            navigator.vibrate?.(60);
+            onCode(res.getText());
+          }
+        });
+        if (done) controls.stop();
+      } catch {
+        if (!done) setErr('تعذّر فتح الكاميرا. وافق على رسالة الإذن، أو فعّل الكاميرا من إعدادات التطبيق.');
+      }
+    };
+    void start();
     return () => {
       done = true;
       controls?.stop();

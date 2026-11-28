@@ -1,9 +1,10 @@
 import { LogOut, RefreshCw } from 'lucide-react';
 import { useData } from '../data';
 import { ErrorBox, Header, Spinner, Stat } from '../ui';
+import FactoryReset from './FactoryReset';
 
 export default function Home({ onLogout, go }: { onLogout: () => void; go: (t: 'reports' | 'workers' | 'stock' | 'ai') => void }) {
-  const { dash, dashError, money, email } = useData();
+  const { dash, dashError, money, email, uid } = useData();
   const max = Math.max(1, ...(dash?.last7.map((d) => d.total) ?? [1]));
   return (
     <>
@@ -68,6 +69,9 @@ export default function Home({ onLogout, go }: { onLogout: () => void; go: (t: '
             </div>
           </>
         )}
+      </div>
+      <div className="px-4 pb-5">
+        <FactoryReset uid={uid} />
       </div>
     </>
   );

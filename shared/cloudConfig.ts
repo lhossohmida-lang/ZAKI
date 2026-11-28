@@ -112,6 +112,23 @@ export interface InboxDoc {
   items: InboxStockLine[];
   result?: string;
   purchaseId?: number;
+  /** Ask the linked PC to print one current price/barcode label per product after applying this stock entry. */
+  printLabels?: boolean;
+  printStatus?: 'pending' | 'printed' | 'error' | 'none';
+  printProductIds?: number[];
+  printResult?: string;
+}
+
+/** Manager-phone request to clear this shop on the linked PC and in Firebase. */
+export const FACTORY_RESET_CONFIRMATION = 'أوافق على مسح بيانات المحل';
+export interface FactoryResetRequest {
+  status: 'pending' | 'error' | 'done';
+  confirmation: string;
+  requestedBy: string;
+  createdAt: string;
+  completedAt?: string;
+  result?: string;
+  error?: string;
 }
 
 /** Phone sale (worker app): cash, current prices; becomes a real sale on the PC under the worker's name. */

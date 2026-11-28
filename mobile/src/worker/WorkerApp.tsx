@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { doc, getDoc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
-import { CheckCircle2, Clock, LogOut, Minus, PackagePlus, Plus, QrCode, ReceiptText, ScanBarcode, ShoppingCart, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, LogOut, Minus, PackagePlus, Plus, Printer, QrCode, ReceiptText, ScanBarcode, ShoppingCart, Trash2, XCircle } from 'lucide-react';
 import type { CloudProduct, InboxDoc, InboxSaleDoc, PairingPayload } from '../../../shared/cloudConfig';
 import { formatMoneyPlain, normalizeBarcode, normalizeSearch } from '../../../shared/text';
 import { auth, errText, shopCol, shopDoc } from '../firebase';
@@ -102,7 +102,7 @@ interface Info {
   currency: string;
   decimals: number;
 }
-type MyDoc = (InboxSaleDoc | (InboxDoc & { by: string; day: string; byName: string })) & { id: string };
+type MyDoc = (InboxSaleDoc | (InboxDoc & { by: string; day: string; byName: string })) & { id: string; printStatus?: InboxDoc['printStatus']; printResult?: string };
 
 function useWorkerData(shop: string, uid: string) {
   const [products, setProducts] = useState<CloudProduct[] | null>(null);
@@ -309,8 +309,8 @@ function AddProduct({ shop, uid, worker, d }: { shop: string; uid: string; worke
     },
     [d.products],
   );
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  const submit = (e?: FormEvent, printLabels = false) => {
+    e?.preventDefault();
     setErr('');
     if (!f.name.trim()) return setErr('اسم المنتج مطلوب');
     if (!existing && num(f.price) <= 0) return setErr('سعر البيع مطلوب');
@@ -325,6 +325,7 @@ function AddProduct({ shop, uid, worker, d }: { shop: string; uid: string; worke
       day: todayIso(),
       by: uid,
       byName: worker,
+      printLabels,
       items: [
         {
           productId: existing?.id ?? null,
@@ -387,10 +388,13 @@ function AddProduct({ shop, uid, worker, d }: { shop: string; uid: string; worke
       </div>
       <ErrorBox text={err} />
       {msg && <div className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">{msg}</div>}
-      <button className="btn btn-primary w-full py-3 text-base" data-test="add-send">
+      <button type="submit" className="btn btn-primary w-full py-3 text-base" data-test="add-send">
         <PackagePlus size={18} /> إرسال إلى الحاسوب
       </button>
-      <p className="text-center text-[11px] text-slate-500">يُسجَّل في الحاسوب باسمك خلال دقيقة إذا كان متصلاً (حسب صلاحياتك).</p>
+      <button type="button" className="btn btn-outline w-full py-3" onClick={() => submit(undefined, true)} data-test="add-send-print">
+        <Printer size={18} /> إرسال وطباعة ملصق المنتج
+      </button>
+      <p className="text-center text-[11px] text-slate-500">يطبع الحاسوب ملصق السعر/الباركود عند اتصاله، من الطابعة المحددة فيه.</p>
       {scan && <CameraScanner title="امسح باركود المنتج" onCode={onBarcode} onClose={() => setScan(false)} />}
     </form>
   );
@@ -432,6 +436,9 @@ function MyActivity({ d }: { d: ReturnType<typeof useWorkerData> }) {
             {(m.items as { name: string; qty: number }[]).map((i) => `${i.name} × ${i.qty}`).join('، ')}
           </div>
           {m.result && <div className={cx('mt-1 text-xs', m.status === 'error' ? 'text-red-700' : 'text-emerald-700')}>{m.result}</div>}
+          {m.printStatus === 'pending' && <div className="mt-1 text-xs text-amber-800">أُضيف المنتج؛ ينتظر الطباعة من الحاسوب.</div>}
+          {m.printStatus === 'printed' && <div className="mt-1 text-xs text-emerald-700">{m.printResult || 'أرسل الحاسوب الملصق إلى الطابعة.'}</div>}
+          {m.printStatus === 'error' && <div className="mt-1 text-xs text-red-700">تعذرت الطباعة: {m.printResult || 'تحقق من الطابعة في الحاسوب.'}</div>}
         </div>
       ))}
     </div>
@@ -462,7 +469,15 @@ function Shell({ user, pair, tab, setTab }: { user: User; pair: Pair; tab: Tab; 
     () =>
       onSnapshot(
         shopDoc(pair.shop, 'members', user.uid),
-        (s) => setBlocked(!s.exists() || s.data()?.active !== true),
+        (s) => {
+          if (!s.exists() && !s.metadata.fromCache) {
+            localStorage.removeItem(PAIR_KEY);
+            setBlocked(true);
+            void signOut(auth);
+            return;
+          }
+          setBlocked(!s.exists() || s.data()?.active !== true);
+        },
         () => undefined,
       ),
     [pair.shop, user.uid],

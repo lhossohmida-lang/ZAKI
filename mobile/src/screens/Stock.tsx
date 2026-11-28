@@ -1,7 +1,7 @@
 // Stock: browse products, enter stock by hand or from an invoice photo (Gemini), follow the requests.
 // Entries go to shops/{uid}/inbox; the PC turns each one into a real purchase (stock + weighted cost).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera as CameraIcon, CheckCircle2, Clock, Plus, ScanBarcode, Search, Send, Trash2, XCircle } from 'lucide-react';
+import { Camera as CameraIcon, CheckCircle2, Clock, Plus, Printer, ScanBarcode, Search, Send, Trash2, XCircle } from 'lucide-react';
 import { addDoc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { Capacitor } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
@@ -106,7 +106,7 @@ function Entry({ products, onSent }: { products: CloudProduct[]; onSent: () => v
     } else fileRef.current?.click();
   };
 
-  const send = async () => {
+  const send = async (printLabels = false) => {
     setErr('');
     const bad = lines.find((l) => !l.name || l.qty <= 0);
     if (bad) return setErr(`تحقق من السطر «${bad.name || 'بدون اسم'}»: الكمية مطلوبة`);
@@ -120,6 +120,7 @@ function Entry({ products, onSent }: { products: CloudProduct[]; onSent: () => v
         note: '',
         createdAt: new Date().toISOString(),
         items: lines.map(({ productId, name, barcode, category, qty, unitCost, sellPrice }) => ({ productId, name, barcode, category, qty, unitCost, sellPrice: sellPrice || null })),
+        printLabels,
       };
       await addDoc(shopCol(uid, 'inbox'), doc);
       setLines([]);
@@ -223,10 +224,13 @@ function Entry({ products, onSent }: { products: CloudProduct[]; onSent: () => v
             </span>
             <b className="num">المجموع: {money(total)}</b>
           </div>
-          <button className="btn btn-primary w-full py-3 text-base" onClick={send} disabled={!!busy} data-test="send-stock">
+          <button className="btn btn-primary w-full py-3 text-base" onClick={() => void send(false)} disabled={!!busy} data-test="send-stock">
             {busy === 'send' ? <Spinner /> : <Send size={18} />} إرسال إلى الحاسوب
           </button>
-          <p className="text-center text-[11px] text-slate-500">يُسجَّل في الحاسوب كعملية «مشتريات» عند المزامنة التالية (خلال 5 دقائق إذا كان متصلاً بالإنترنت).</p>
+          <button className="btn btn-outline w-full py-3" onClick={() => void send(true)} disabled={!!busy} data-test="send-stock-print">
+            {busy === 'send' ? <Spinner /> : <Printer size={18} />} إرسال وطباعة ملصقات المنتجات
+          </button>
+          <p className="text-center text-[11px] text-slate-500">تصل الملصقات للحاسوب المتصل والمفتوح، ويطبعها من الطابعة المحددة فيه: ملصق سعر/باركود واحد لكل منتج.</p>
         </>
       )}
     </div>
@@ -275,6 +279,9 @@ function Requests() {
             <span className="num" dir="ltr">{new Date(r.createdAt).toLocaleString('fr-DZ', { dateStyle: 'short', timeStyle: 'short' })}</span> · <span className="num">{r.items.length}</span> سطر
           </div>
           {r.result && <div className={cx('mt-1 text-xs', r.status === 'error' ? 'text-red-700' : 'text-emerald-700')}>{r.result}</div>}
+          {r.printStatus === 'pending' && <div className="mt-1 text-xs text-amber-800">أُضيفت المنتجات؛ ينتظر أمر الطباعة الحاسوب.</div>}
+          {r.printStatus === 'printed' && <div className="mt-1 text-xs text-emerald-700">{r.printResult || 'أرسل الحاسوب الملصقات إلى الطابعة.'}</div>}
+          {r.printStatus === 'error' && <div className="mt-1 text-xs text-red-700">تعذرت الطباعة: {r.printResult || 'تحقق من الطابعة في الحاسوب.'}</div>}
         </div>
       ))}
     </div>

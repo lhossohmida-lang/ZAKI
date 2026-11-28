@@ -17,6 +17,16 @@ export function backupsDir(): string {
   return d;
 }
 
+/** Remove only database backup files from the application's dedicated backup folder. */
+export function clearLocalBackups(): void {
+  const dir = backupsDir();
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.toLowerCase().endsWith('.db')) {
+      fs.rmSync(path.join(dir, entry.name), { force: true });
+    }
+  }
+}
+
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 
 /** Called at startup: one automatic copy per ~day, keep the last 10. */
