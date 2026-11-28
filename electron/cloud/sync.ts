@@ -59,7 +59,7 @@ export function cloudStatus(): CloudStatus {
     initialUploadDone: (s?.uploadCursor ?? 0) < 0,
     customerCatalogEnabled: s?.customerCatalogEnabled === true,
     customerCatalogReady: s?.customerCatalogEnabled !== true || (s?.catalogUploadCursor ?? -1) < 0,
-    customerCatalogUrl: s?.uid ? 'https://shoppos-catalog-lma-a80d9.pages.dev/?shop=' + encodeURIComponent(s.uid) : '',
+    customerCatalogUrl: s?.uid ? 'https://zaki-7yn.pages.dev/?shop=' + encodeURIComponent(s.uid) : '',
   };
 }
 
