@@ -139,7 +139,10 @@ export function POS() {
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const text = e.currentTarget.value.trim(); // DOM value: the scanner guard may have just fixed it
-      if (!text) return;
+      if (!text) {
+        openPay('cash');
+        return;
+      }
       // qty*code shortcut: "3*6130000001" adds 3
       const m = /^(\d+(?:\.\d+)?)\*(.+)$/.exec(text);
       const qty = m ? parseFloat(m[1]) : 1;
@@ -217,7 +220,10 @@ export function POS() {
       if (lastLine) qtyRefs.current[lastLine.productId]?.focus();
     },
     F4: () => canDiscount && discountRef.current?.focus(),
-    F9: () => !payMode && openPay('cash'),
+    Enter: (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('input, textarea, select, button, [contenteditable="true"]') && !payMode) openPay('cash');
+    },
     F10: () => !payMode && openPay('credit'),
     F8: () => !payMode && void clear(),
     F6: () => setCamera(true),
@@ -290,7 +296,7 @@ export function POS() {
           <span><span className="kbd">F1</span> بحث</span>
           <span><span className="kbd">F2</span> كمية آخر صنف</span>
           {canDiscount && <span><span className="kbd">F4</span> خصم</span>}
-          <span><span className="kbd">F9</span> دفع نقدي</span>
+          <span><span className="kbd">Enter</span> تأكيد البيع</span>
           {canCredit && <span><span className="kbd">F10</span> كريدي</span>}
           <span><span className="kbd">F8</span> إفراغ</span>
           <span><span className="kbd">F6</span> كاميرا</span>
@@ -379,7 +385,7 @@ export function POS() {
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button className="btn btn-primary col-span-1 py-3 text-base" onClick={() => openPay('cash')} disabled={!lines.length} data-test="pay-cash">
-              <Banknote size={18} /> نقدي <span className="kbd bg-white/20 text-white">F9</span>
+              <Banknote size={18} /> نقدي <span className="kbd bg-white/20 text-white">Enter</span>
             </button>
             <button className="btn btn-butter col-span-1 py-3 text-base" onClick={() => openPay('credit')} disabled={!lines.length || !canCredit}>
               <HandCoins size={18} /> كريدي <span className="kbd bg-white/20 text-white">F10</span>

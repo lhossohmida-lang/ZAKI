@@ -20,7 +20,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { LabelElement, LabelTemplate, PrinterInfo } from '../../../shared/types';
-import { LABEL_ELEMENT_LABELS, LABEL_FONT, LABEL_SIZES, defaultLabelTemplate, labelBoxStyle, labelElementInner, sampleLabelData } from '../../../shared/label';
+import { LABEL_ELEMENT_LABELS, LABEL_FONT, LABEL_SIZES, barcodePairLabelTemplate, defaultLabelTemplate, labelBoxStyle, labelElementInner, sampleLabelData } from '../../../shared/label';
 import { mmToPx } from '../../../shared/receipt';
 import { api } from '../../lib/api';
 import { useShop } from '../../context/ShopContext';
@@ -105,6 +105,8 @@ export function LabelEditor() {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [printers, setPrinters] = useState<PrinterInfo[] | null>(null);
+  const [widthDraft, setWidthDraft] = useState('');
+  const [heightDraft, setHeightDraft] = useState('');
   const drag = useRef<Drag | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const data = sampleLabelData();
@@ -122,6 +124,12 @@ export function LabelEditor() {
       .catch(fb.error);
     loadPrinters();
   }, [fb, loadPrinters]);
+
+  useEffect(() => {
+    if (!tpl) return;
+    setWidthDraft(String(tpl.widthMm));
+    setHeightDraft(String(tpl.heightMm));
+  }, [tpl?.widthMm, tpl?.heightMm]);
 
   const patchTpl = (patch: Partial<LabelTemplate>) => {
     setTpl((t) => (t ? { ...t, ...patch } : t));
@@ -212,7 +220,7 @@ export function LabelEditor() {
       message: `إعادة ترتيب العناصر تلقائياً على مقاس ${w}×${h}mm؟ (اختر «إلغاء» للإبقاء على مواضعها الحالية)`,
       confirmText: 'إعادة الترتيب',
     });
-    if (redo) setTpl(defaultLabelTemplate(w, h, tpl));
+    if (redo || tpl.mode === 'barcode_pair') setTpl(tpl.mode === 'barcode_pair' ? barcodePairLabelTemplate(w, h, tpl) : defaultLabelTemplate(w, h, tpl));
     else setTpl({ ...tpl, widthMm: w, heightMm: h });
     setSel(null);
     setDirty(true);
@@ -369,12 +377,32 @@ export function LabelEditor() {
           </Field>
           <div className="grid grid-cols-2 gap-2">
             <Field label="العرض mm">
-              <NumberInput value={String(tpl.widthMm)} onChange={(v) => patchTpl({ widthMm: Math.max(15, Math.min(120, Math.round(toNum(v)) || 15)) })} />
+              <NumberInput type="number" min="1" max="500" step="0.1" value={widthDraft} onChange={setWidthDraft} onBlur={() => {
+                const n = Number(widthDraft);
+                if (!Number.isFinite(n) || n < 1 || n > 500) return setWidthDraft(String(tpl.widthMm));
+                if (n !== tpl.widthMm) patchTpl(tpl.mode === 'barcode_pair' ? barcodePairLabelTemplate(n, tpl.heightMm, tpl) : { widthMm: n });
+              }} />
             </Field>
             <Field label="الارتفاع mm">
-              <NumberInput value={String(tpl.heightMm)} onChange={(v) => patchTpl({ heightMm: Math.max(10, Math.min(120, Math.round(toNum(v)) || 10)) })} />
+              <NumberInput type="number" min="1" max="500" step="0.1" value={heightDraft} onChange={setHeightDraft} onBlur={() => {
+                const n = Number(heightDraft);
+                if (!Number.isFinite(n) || n < 1 || n > 500) return setHeightDraft(String(tpl.heightMm));
+                if (n !== tpl.heightMm) patchTpl(tpl.mode === 'barcode_pair' ? barcodePairLabelTemplate(tpl.widthMm, n, tpl) : { heightMm: n });
+              }} />
             </Field>
           </div>
+          <button
+            type="button"
+            className={cx('btn w-full', tpl.mode === 'barcode_pair' ? 'btn-primary' : 'btn-outline')}
+            onClick={() => {
+              setTpl(barcodePairLabelTemplate(20, 40, tpl));
+              setSel(null);
+              setDirty(true);
+            }}
+          >
+            باركودان فقط · 20 × 40 mm
+          </button>
+          {tpl.mode === 'barcode_pair' && <p className="text-xs text-slate-500">الملصق مقسوم إلى قسمين، ارتفاع كل قسم 20 mm، ويُطبع الباركود مرتين بلا اسم أو أرقام إضافية.</p>}
           <Field label="طابعة الملصقات">
             <div className="flex gap-2">
               <Select value={tpl.deviceName} onChange={(e) => patchTpl({ deviceName: e.target.value })} className="min-w-0 flex-1">

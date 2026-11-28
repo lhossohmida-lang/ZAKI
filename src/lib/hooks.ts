@@ -110,6 +110,7 @@ export function useHotkeys(map: Record<string, (e: KeyboardEvent) => void>) {
   ref.current = map;
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const key = (e.ctrlKey ? 'Ctrl+' : '') + e.key;
       const fn = ref.current[key];
       if (fn) {

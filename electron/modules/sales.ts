@@ -69,10 +69,10 @@ export function getSaleDetail(saleId: number, user: SessionUser | null): SaleDet
     .all(saleId) as { id: number; product_id: number; name: string; qty: number; unit_price: number; line_total: number; returned_qty: number }[];
   const returns = conn
     .prepare(
-      `SELECT r.id, r.amount, r.refund_method, r.created_at, COALESCE(NULLIF(u.full_name,''), u.username) AS user_name
+      `SELECT r.id, r.amount, r.refund_method, r.created_at, r.items_json, COALESCE(NULLIF(u.full_name,''), u.username) AS user_name
        FROM sale_returns r JOIN users u ON u.id = r.user_id WHERE r.sale_id = ? ORDER BY r.id`,
     )
-    .all(saleId) as { id: number; amount: number; refund_method: 'cash' | 'credit'; created_at: string; user_name: string }[];
+    .all(saleId) as { id: number; amount: number; refund_method: 'cash' | 'credit'; created_at: string; items_json: string | null; user_name: string }[];
   return {
     ...toSummary(r, showProfit),
     subtotal: r.subtotal,
@@ -88,7 +88,14 @@ export function getSaleDetail(saleId: number, user: SessionUser | null): SaleDet
       lineTotal: i.line_total,
       returnedQty: i.returned_qty,
     })),
-    returns: returns.map((x) => ({ id: x.id, amount: x.amount, refundMethod: x.refund_method, userName: x.user_name, createdAt: x.created_at })),
+    returns: returns.map((x) => {
+      let items: { name: string; qty: number }[] = [];
+      try {
+        const parsed = JSON.parse(x.items_json || '[]') as unknown;
+        if (Array.isArray(parsed)) items = parsed.filter((i): i is { name: string; qty: number } => typeof i?.name === 'string' && Number.isFinite(Number(i?.qty))).map((i) => ({ name: i.name, qty: Number(i.qty) }));
+      } catch { /* legacy rows may not contain item names */ }
+      return { id: x.id, amount: x.amount, refundMethod: x.refund_method, userName: x.user_name, createdAt: x.created_at, items };
+    }),
   };
 }
 

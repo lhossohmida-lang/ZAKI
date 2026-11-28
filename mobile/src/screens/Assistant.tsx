@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Bot, Eraser, Mic, SendHorizonal, Square, Volume2, VolumeX } from 'lucide-react';
+import { Bot, Eraser, Mic, SendHorizonal, Square } from 'lucide-react';
 import { miniMarkdown } from '../../../shared/markdown';
 import { useData } from '../data';
 import { ask, transcribeAudio } from '../gemini';
@@ -17,7 +17,6 @@ export default function Assistant() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [voiceState, setVoiceState] = useState<'idle' | 'recording' | 'transcribing'>('idle');
-  const [speaking, setSpeaking] = useState(false);
   const chat = useRef<HTMLDivElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -28,35 +27,6 @@ export default function Assistant() {
     if (chat.current) chat.current.scrollTop = chat.current.scrollHeight;
   }, [msgs, busy]);
 
-  const stopSpeaking = () => {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    setSpeaking(false);
-  };
-
-  const speak = (text: string) => {
-    if (!('speechSynthesis' in window)) {
-      setErr('قراءة الرد بالصوت غير متاحة على هذا الهاتف.');
-      return;
-    }
-    const spoken = text
-      .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/[`*_>#|]/g, ' ')
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (!spoken) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(spoken);
-    utterance.lang = 'ar-DZ';
-    const voices = window.speechSynthesis.getVoices();
-    utterance.voice = voices.find((voice) => /^ar[-_]?dz$/i.test(voice.lang)) ?? voices.find((voice) => /^ar([_-]|$)/i.test(voice.lang)) ?? null;
-    utterance.rate = 0.94;
-    utterance.onstart = () => setSpeaking(true);
-    utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => setSpeaking(false);
-    window.speechSynthesis.speak(utterance);
-  };
-
   useEffect(() => () => {
     if (voiceTimerRef.current != null) window.clearTimeout(voiceTimerRef.current);
     const recorder = recorderRef.current;
@@ -65,13 +35,11 @@ export default function Assistant() {
       if (recorder.state !== 'inactive') recorder.stop();
     }
     streamRef.current?.getTracks().forEach((track) => track.stop());
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   }, []);
 
-  const send = async (text: string, speakReply = false) => {
+  const send = async (text: string) => {
     const question = text.trim();
     if (!question || busy) return;
-    stopSpeaking();
     setErr('');
     setQ('');
     const history = msgs;
@@ -80,7 +48,6 @@ export default function Assistant() {
     try {
       const answer = await ask(uid, history, question, products);
       setMsgs((m) => [...m, { role: 'assistant', text: answer }]);
-      if (speakReply) speak(answer);
     } catch (e) {
       setErr(errText(e));
       setMsgs(history);
@@ -155,7 +122,7 @@ export default function Assistant() {
           });
           const transcript = await transcribeAudio(uid, blob.type || preferred || 'audio/webm', dataUrl.slice(dataUrl.indexOf(',') + 1));
           setVoiceState('idle');
-          void send(transcript, true);
+          void send(transcript);
         } catch (e) {
           setVoiceState('idle');
           setErr(errText(e));
@@ -190,8 +157,7 @@ export default function Assistant() {
         sub="اسأل كتابة أو بالصوت بالفصحى أو الدارجة الجزائرية"
         right={
           <div className="flex items-center gap-2">
-            {speaking && <button className="clay-bubble h-10 rounded-2xl bg-white/15 px-3 text-white" onClick={stopSpeaking}><VolumeX size={18} /> إيقاف الصوت</button>}
-            {msgs.length > 0 && <button className="clay-bubble h-10 w-10 rounded-2xl bg-white/15 text-white" onClick={() => { stopSpeaking(); setMsgs([]); }} aria-label="محادثة جديدة"><Eraser size={18} /></button>}
+            {msgs.length > 0 && <button className="clay-bubble h-10 w-10 rounded-2xl bg-white/15 text-white" onClick={() => setMsgs([])} aria-label="محادثة جديدة"><Eraser size={18} /></button>}
           </div>
         }
       />
@@ -215,9 +181,6 @@ export default function Assistant() {
             ) : (
               <div className="max-w-[92%] overflow-x-auto rounded-3xl rounded-tl-md bg-clay-surface px-4 py-3 text-sm shadow-clay-sm">
                 <div className="ai-answer" dangerouslySetInnerHTML={{ __html: miniMarkdown(m.text) }} />
-                <button type="button" className="mt-2 inline-flex items-center gap-1 rounded-xl px-2 py-1 text-xs text-brand-800" onClick={() => speaking ? stopSpeaking() : speak(m.text)} aria-label={speaking ? 'إيقاف قراءة الرد' : 'استمع إلى الرد'}>
-                  {speaking ? <VolumeX size={14} /> : <Volume2 size={14} />} {speaking ? 'إيقاف الصوت' : 'اسمع الرد'}
-                </button>
               </div>
             )}
           </div>

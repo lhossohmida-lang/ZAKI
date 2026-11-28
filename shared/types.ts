@@ -90,6 +90,7 @@ export interface LabelTemplate {
   version: 1;
   widthMm: number;
   heightMm: number;
+  mode?: 'standard' | 'barcode_pair';
   /** label printer ('' = Windows default printer) */
   deviceName: string;
   /** after adding a product, ask whether to print its label */
@@ -271,7 +272,7 @@ export interface SaleDetail extends SaleSummary {
   costTotal: number | null;
   customerId: number | null;
   items: SaleItemRow[];
-  returns: { id: number; amount: number; refundMethod: 'cash' | 'credit'; userName: string; createdAt: string }[];
+  returns: { id: number; amount: number; refundMethod: 'cash' | 'credit'; userName: string; createdAt: string; items: { name: string; qty: number }[] }[];
 }
 export interface SaleQuery extends PageRequest, DateRange {
   search?: string;

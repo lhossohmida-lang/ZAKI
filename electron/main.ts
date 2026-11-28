@@ -7,6 +7,7 @@ import { handle } from './ipc/registry';
 import { getSession } from './auth/session';
 import { remember, rememberedUserId } from './auth/remember';
 import { autoBackup } from './modules/backup';
+import { startAutoUpdates } from './modules/appUpdate';
 import { startCloudSync } from './cloud';
 import { runSmoke } from './smoke';
 
@@ -39,7 +40,8 @@ function lockDownSession(): void {
   const ses = session.defaultSession;
   ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (details, cb) => {
     const allowed = isDev && /^(https?|wss?):\/\/(127\.0\.0\.1|localhost):5173\//.test(details.url);
-    cb({ cancel: !allowed });
+    const updateHost = /^https:\/\/(api\.github\.com|github\.com|[^/]+\.githubusercontent\.com)\//.test(details.url);
+    cb({ cancel: !allowed && !updateHost });
   });
   // Camera and microphone are used only after an explicit in-app action (barcode scan or voice question).
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'));
@@ -170,6 +172,7 @@ async function boot(): Promise<void> {
   registerIpc({ isDev });
   registerCloseAnswer();
   createWindow();
+  startAutoUpdates(() => win);
   setTimeout(() => void autoBackup(), 5000);
   startCloudSync();
 }

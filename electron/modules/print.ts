@@ -9,7 +9,7 @@ import { id as vId } from '../lib/validate';
 import { getSaleDetail } from './sales';
 import { cleanLabelTemplate } from '../ipc/labelTemplate';
 import { workerCardsReceiptHtml } from '../../shared/workerCard';
-import { defaultTemplate, fixReceiptLayout, mmToPx, renderReceiptHtml, sampleReceiptData } from '../../shared/receipt';
+import { defaultTemplate, fitReceiptTemplate, fixReceiptLayout, mmToPx, renderReceiptHtml, sampleReceiptData } from '../../shared/receipt';
 import { defaultLabelTemplate, labelDataFromProduct, MAX_LABELS_PER_JOB, renderLabelsHtml, sampleLabelData } from '../../shared/label';
 import type { LabelData, LabelPrintItem, LabelTemplate, PrinterInfo, ReceiptData, ReceiptTemplate } from '../../shared/types';
 import type { SessionUser } from '../../shared/permissions';
@@ -18,7 +18,8 @@ const MICRONS_PER_PX = 25400 / 96;
 
 export function currentTemplate(): ReceiptTemplate {
   const t = getSetting<ReceiptTemplate>('receipt_template');
-  return t && Array.isArray(t.elements) ? t : defaultTemplate(getPrinter().paperWidthMm);
+  const width = getPrinter().paperWidthMm;
+  return fitReceiptTemplate(t && Array.isArray(t.elements) ? t : defaultTemplate(width), width);
 }
 
 export function currentLabelTemplate(): LabelTemplate {
@@ -133,14 +134,15 @@ export function receiptDataForSale(saleId: number, user: SessionUser | null): Re
 
 async function printReceipt(data: ReceiptData, template?: ReceiptTemplate | null): Promise<void> {
   const printer = getPrinter();
-  const tpl = template && Array.isArray(template.elements) ? template : currentTemplate();
+  const source = template && Array.isArray(template.elements) ? template : currentTemplate();
+  const tpl = fitReceiptTemplate(source, printer.paperWidthMm);
   const html = renderReceiptHtml(tpl, { shop: getShop(), data }, printer.bottomFeedMm);
   await printHtml({
     html,
     silent: true,
     deviceName: printer.deviceName,
     copies: printer.copies,
-    receiptWidthMm: printer.paperWidthMm >= 200 ? 210 : tpl.paperWidthMm,
+    receiptWidthMm: printer.paperWidthMm >= 200 ? 210 : printer.paperWidthMm,
   });
 }
 

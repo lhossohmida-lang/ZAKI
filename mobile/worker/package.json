@@ -1,6 +1,6 @@
 {
   "name": "shop-worker",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.2.4",
   "description": "Android shell of the worker app (web code = ../src built with --mode worker into ../dist-worker)"
 }

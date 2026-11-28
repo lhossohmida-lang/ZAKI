@@ -92,6 +92,25 @@ export function defaultTemplate(paperWidthMm = 80): ReceiptTemplate {
   };
 }
 
+/** Reflow a saved receipt template to the selected roll width without changing its vertical layout. */
+export function fitReceiptTemplate(tpl: ReceiptTemplate, targetWidthMm: number): ReceiptTemplate {
+  if (!Number.isFinite(targetWidthMm) || targetWidthMm <= 0 || tpl.paperWidthMm === targetWidthMm) return tpl;
+  const fromPad = mmToPx(sideMarginMm(tpl.paperWidthMm));
+  const toPad = mmToPx(sideMarginMm(targetWidthMm));
+  const fromContent = Math.max(1, mmToPx(tpl.paperWidthMm) - fromPad * 2);
+  const toContent = Math.max(1, mmToPx(targetWidthMm) - toPad * 2);
+  const ratio = toContent / fromContent;
+  return {
+    ...tpl,
+    paperWidthMm: targetWidthMm,
+    elements: tpl.elements.map((e) => ({
+      ...e,
+      x: Math.round(toPad + (e.x - fromPad) * ratio),
+      width: Math.max(1, Math.round(e.width * ratio)),
+    })),
+  };
+}
+
 function fill(text: string, shop: ShopSettings): string {
   return text
     .replace(/\{shop\.name\}/g, shop.name)

@@ -5,6 +5,13 @@
 /* phone: same clay components as the PC app (copied from ../src/index.css) */
 html, body, #root { height: 100%; }
 body { margin: 0; font-family: Cairo, Tahoma, Arial, sans-serif; color: #1e293b; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+/* ML Kit draws its camera preview behind the Capacitor WebView. Keep only the
+   scanner controls visible and let the live camera pass through the page. */
+body.barcode-scanner-active, body.barcode-scanner-active #root { background: transparent !important; visibility: hidden !important; }
+body.barcode-scanner-active .barcode-scanner-overlay,
+body.barcode-scanner-active .barcode-scanner-overlay * { visibility: visible !important; }
+body.barcode-scanner-active .barcode-scanner-overlay { background: transparent !important; }
+body.barcode-scanner-active .barcode-scanner-overlay video { visibility: hidden !important; }
 .num { font-variant-numeric: tabular-nums; }
 .safe-top { padding-top: env(safe-area-inset-top); }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }

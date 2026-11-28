@@ -22,6 +22,7 @@ export const LABEL_ELEMENT_LABELS: Record<LabelElement['type'], string> = {
 
 /** Common sticker sizes (mm). */
 export const LABEL_SIZES: [number, number][] = [
+  [20, 40],
   [30, 20],
   [40, 25],
   [40, 30],
@@ -65,6 +66,7 @@ export function defaultLabelTemplate(widthMm = 40, heightMm = 30, keep?: Pick<La
     version: 1,
     widthMm,
     heightMm,
+    mode: 'standard',
     deviceName: keep?.deviceName ?? '',
     askOnCreate: keep?.askOnCreate ?? true,
     elements: [
@@ -75,6 +77,38 @@ export function defaultLabelTemplate(widthMm = 40, heightMm = 30, keep?: Pick<La
       e('category', 'category', 2, 14, { fontSize: fs(8), visible: false }),
       e('expiry', 'expiry', 2, 14, { fontSize: fs(8), visible: false }),
     ],
+  };
+}
+
+/** Two barcode-only sections, each half the ticket height (20 mm on 20×40). */
+export function barcodePairLabelTemplate(widthMm = 20, heightMm = 40, keep?: Pick<LabelTemplate, 'deviceName' | 'askOnCreate'>): LabelTemplate {
+  const W = mmToPx(widthMm);
+  const H = mmToPx(heightMm);
+  const pad = Math.max(2, Math.round(mmToPx(1)));
+  const gap = Math.max(1, Math.round(mmToPx(0.4)));
+  const sectionH = (H - gap) / 2;
+  const barcode = (id: string, y: number): LabelElement => ({
+    id,
+    type: 'barcode',
+    x: pad,
+    y: Math.round(y),
+    width: W - pad * 2,
+    height: Math.max(1, Math.floor(sectionH)),
+    color: '#000000',
+    fontSize: 6,
+    bold: false,
+    align: 'center',
+    visible: true,
+    showDigits: false,
+  });
+  return {
+    version: 1,
+    widthMm,
+    heightMm,
+    mode: 'barcode_pair',
+    deviceName: keep?.deviceName ?? '',
+    askOnCreate: keep?.askOnCreate ?? true,
+    elements: [barcode('barcode-top', 0), barcode('barcode-bottom', sectionH + gap)],
   };
 }
 

@@ -58,6 +58,25 @@ function SaleModal({ saleId, onClose, onChanged }: { saleId: number | null; onCl
     }
   };
 
+  const returnRemaining = async (item: SaleDetail['items'][number]) => {
+    if (!s) return;
+    const qty = item.qty - item.returnedQty;
+    if (qty <= 0) return;
+    const refundMethod = s.customerId && s.paymentMethod !== 'cash' ? 'credit' : 'cash';
+    setBusy(true);
+    try {
+      const upd = await api('sales:return', { saleId: s.id, items: [{ saleItemId: item.id, qty }], refundMethod });
+      setS(upd);
+      setRet(null);
+      onChanged(upd);
+      fb.success(`تم إرجاع ${item.name} بالكامل وإعادة الكمية للمخزون`);
+    } catch (e) {
+      fb.error(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Modal
       open={!!saleId}
@@ -133,7 +152,14 @@ function SaleModal({ saleId, onClose, onChanged }: { saleId: number | null; onCl
             <tbody>
               {s.items.map((i) => (
                 <tr key={i.id} className="border-b border-slate-100">
-                  <td className="p-2">{i.name}</td>
+                  <td className="p-2">
+                    <div>{i.name}</div>
+                    {!ret && can('sales.return') && s.status !== 'returned' && i.qty - i.returnedQty > 0 && (
+                      <button type="button" className="mt-1 text-[11px] font-bold text-red-700 hover:underline disabled:opacity-50" onClick={() => void returnRemaining(i)} disabled={busy}>
+                        <Undo2 size={12} className="ml-1 inline" /> إرجاع الباقي بضغطة
+                      </button>
+                    )}
+                  </td>
                   <td className="num p-2 text-center">{numStr(i.qty)}</td>
                   <td className="num p-2 text-center">{money(i.unitPrice)}</td>
                   <td className="num p-2 text-center font-semibold">{money(i.lineTotal)}</td>
@@ -176,11 +202,14 @@ function SaleModal({ saleId, onClose, onChanged }: { saleId: number | null; onCl
             <div className="rounded-lg border border-slate-200 p-3 text-xs">
               <div className="mb-1 font-bold">سجل الإرجاع</div>
               {s.returns.map((r) => (
-                <div key={r.id} className="flex justify-between py-0.5">
-                  <span className="num">{r.createdAt}</span>
-                  <span>{r.userName}</span>
-                  <span>{r.refundMethod === 'cash' ? 'نقداً' : 'من الدين'}</span>
-                  <b className="num">{money(r.amount)}</b>
+                <div key={r.id} className="border-b border-slate-100 py-1.5 last:border-0">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="num">{r.createdAt}</span>
+                    <span>{r.userName}</span>
+                    <span>{r.refundMethod === 'cash' ? 'نقداً' : 'من الدين'}</span>
+                    <b className="num">{money(r.amount)}</b>
+                  </div>
+                  {r.items.length > 0 && <div className="mt-1 text-slate-600">المنتجات: {r.items.map((i) => `${i.name} × ${numStr(i.qty)}`).join('، ')}</div>}
                 </div>
               ))}
             </div>

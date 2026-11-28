@@ -37,8 +37,9 @@ export function cleanLabelTemplate(v: unknown): LabelTemplate | null {
   });
   return {
     version: 1,
-    widthMm: Math.round(num(t.widthMm, 15, 120, 40)),
-    heightMm: Math.round(num(t.heightMm, 10, 120, 30)),
+    widthMm: num(t.widthMm, 1, 500, 40),
+    heightMm: num(t.heightMm, 1, 500, 30),
+    mode: t.mode === 'barcode_pair' ? 'barcode_pair' : 'standard',
     deviceName: typeof t.deviceName === 'string' ? t.deviceName.trim().slice(0, 200) : '',
     askOnCreate: t.askOnCreate !== false,
     elements,

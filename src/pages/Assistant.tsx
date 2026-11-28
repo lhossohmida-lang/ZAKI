@@ -1,6 +1,6 @@
 // AI assistant: ask anything about the shop like asking its accountant (Gemini free tier).
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Bot, Eraser, Mic, SendHorizonal, Sparkles, Square, Volume2, VolumeX } from 'lucide-react';
+import { Bot, Eraser, Mic, SendHorizonal, Sparkles, Square } from 'lucide-react';
 import type { AiMessage, AiSettings } from '../../shared/types';
 import { miniMarkdown } from '../../shared/markdown';
 import { api, errMsg } from '../lib/api';
@@ -26,7 +26,6 @@ export default function Assistant() {
   const [error, setError] = useState('');
   const [settings, setSettings] = useState<AiSettings | null>(null);
   const [voiceState, setVoiceState] = useState<'idle' | 'recording' | 'transcribing'>('idle');
-  const [speaking, setSpeaking] = useState(false);
   const chatRef = useRef<HTMLDivElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -44,35 +43,6 @@ export default function Assistant() {
     if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight;
   }, [msgs, busy]);
 
-  const stopSpeaking = () => {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    setSpeaking(false);
-  };
-
-  const speak = (text: string) => {
-    if (!('speechSynthesis' in window)) {
-      setError('هذا الجهاز لا يدعم قراءة الردود بالصوت.');
-      return;
-    }
-    const spoken = text
-      .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/[`*_>#|]/g, ' ')
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (!spoken) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(spoken);
-    utterance.lang = 'ar-DZ';
-    const voices = window.speechSynthesis.getVoices();
-    utterance.voice = voices.find((v) => /^ar[-_]?dz$/i.test(v.lang)) ?? voices.find((v) => /^ar([_-]|$)/i.test(v.lang)) ?? null;
-    utterance.rate = 0.94;
-    utterance.onstart = () => setSpeaking(true);
-    utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => setSpeaking(false);
-    window.speechSynthesis.speak(utterance);
-  };
-
   useEffect(() => () => {
     if (voiceTimerRef.current != null) window.clearTimeout(voiceTimerRef.current);
     const recorder = recorderRef.current;
@@ -81,13 +51,11 @@ export default function Assistant() {
       if (recorder.state !== 'inactive') recorder.stop();
     }
     streamRef.current?.getTracks().forEach((track) => track.stop());
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   }, []);
 
-  const send = async (text: string, speakReply = false) => {
+  const send = async (text: string) => {
     const question = text.trim();
     if (!question || busy) return;
-    stopSpeaking();
     setError('');
     setQ('');
     const history = msgs;
@@ -96,7 +64,6 @@ export default function Assistant() {
     try {
       const r = await api('ai:ask', { history, question });
       setMsgs((m) => [...m, { role: 'assistant', text: r.answer }]);
-      if (speakReply) speak(r.answer);
     } catch (e) {
       setError(errMsg(e));
       setMsgs(history);
@@ -168,7 +135,7 @@ export default function Assistant() {
           const mimeType = blob.type.split(';', 1)[0] || 'audio/webm';
           const transcript = await api('ai:transcribe', { mimeType, audioBase64 });
           setVoiceState('idle');
-          void send(transcript.text, true);
+          void send(transcript.text);
         } catch (e) {
           setVoiceState('idle');
           setError(errMsg(e));
@@ -202,8 +169,7 @@ export default function Assistant() {
         sub="اسأله بالفصحى أو بالدارجة الجزائرية — شحال، قداه، واش كاين، درك، وما بقاش"
         actions={
           <div className="flex items-center gap-2">
-            {speaking && <button className="btn btn-ghost" onClick={stopSpeaking}><VolumeX size={16} /> إيقاف الصوت</button>}
-            {msgs.length > 0 && <button className="btn btn-ghost" onClick={() => { stopSpeaking(); setMsgs([]); }}><Eraser size={16} /> محادثة جديدة</button>}
+            {msgs.length > 0 && <button className="btn btn-ghost" onClick={() => setMsgs([])}><Eraser size={16} /> محادثة جديدة</button>}
           </div>
         }
       />
@@ -236,9 +202,6 @@ export default function Assistant() {
               ) : (
                 <div className="max-w-[85%] rounded-3xl rounded-tl-md bg-clay-surface px-4 py-3 shadow-clay-sm">
                   <div className="ai-answer" data-test="ai-answer" dangerouslySetInnerHTML={{ __html: miniMarkdown(m.text) }} />
-                  <button type="button" className="mt-2 inline-flex items-center gap-1 rounded-xl px-2 py-1 text-xs text-brand-800 hover:bg-white/70" onClick={() => speaking ? stopSpeaking() : speak(m.text)} aria-label={speaking ? 'إيقاف قراءة الرد' : 'استمع إلى الرد'} title={speaking ? 'إيقاف الصوت' : 'استمع إلى الرد'}>
-                    {speaking ? <VolumeX size={14} /> : <Volume2 size={14} />} {speaking ? 'إيقاف الصوت' : 'اسمع الرد'}
-                  </button>
                 </div>
               )}
             </div>
