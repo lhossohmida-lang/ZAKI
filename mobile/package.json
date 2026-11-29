@@ -19,7 +19,6 @@
     "@capacitor/android": "^7.6.11",
     "@capacitor/camera": "^7.0.5",
     "@capacitor/core": "^7.6.11",
-    "barcode-detector": "3.2.5",
     "firebase": "^11.10.0",
     "lucide-react": "^1.80.0",
     "react": "^18.3.1",

@@ -13,9 +13,6 @@ import AppUpdaterNotice from './AppUpdater';
 const Root = import.meta.env.MODE === 'worker' || import.meta.env.VITE_MODE === 'worker' ? WorkerApp : import.meta.env.MODE === 'customer' ? CustomerCatalog : App;
 
 async function startApp() {
-  // The browser Barcode Detection API is missing in some browsers. The WASM
-  // polyfill keeps customer price scanning available there; native apps use ML Kit.
-  if (import.meta.env.MODE === 'customer') await import('barcode-detector/polyfill');
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <>

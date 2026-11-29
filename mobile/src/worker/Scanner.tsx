@@ -1,5 +1,5 @@
-// Barcode scanning: Google Code Scanner (auto zoom) first on Android, then
-// ML Kit with an in-app camera. Browsers use BarcodeDetector + its WASM polyfill.
+// Android uses Google Code Scanner with an ML Kit camera fallback.
+// The customer website uses the Capacitor plugin's browser implementation.
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { BarcodeFormat, BarcodeScanner, LensFacing, Resolution } from '@capacitor-mlkit/barcode-scanning';
@@ -18,18 +18,12 @@ const FORMATS = [
   BarcodeFormat.DataMatrix,
 ];
 
-type DetectedCode = { rawValue?: string };
-type BrowserDetector = { detect(source: HTMLVideoElement): Promise<DetectedCode[]> };
-type BrowserDetectorConstructor = new (options?: { formats?: string[] }) => BrowserDetector;
-
 export function CameraScanner({ onCode, onClose, title }: { onCode: (code: string) => void; onClose: () => void; title: string }) {
   const video = useRef<HTMLVideoElement>(null);
   const [err, setErr] = useState('');
 
   useEffect(() => {
     let done = false;
-    let raf = 0;
-    let stream: MediaStream | null = null;
     let barcodeListener: { remove(): Promise<void> } | null = null;
     let errorListener: { remove(): Promise<void> } | null = null;
     const finish = (value: string) => {
@@ -61,37 +55,29 @@ export function CameraScanner({ onCode, onClose, title }: { onCode: (code: strin
 
     const scanWithBrowser = async () => {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('المتصفح لا يتيح الكاميرا. افتح الرابط عبر HTTPS أو استعمل Chrome حديثاً.');
-      const Detector = (window as unknown as { BarcodeDetector?: BrowserDetectorConstructor }).BarcodeDetector;
-      if (!Detector) throw new Error('ماسح الباركود غير مدعوم في هذا المتصفح. حدّث Chrome ثم أعد المحاولة.');
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-      });
       const target = video.current;
-      if (!target) return;
-      target.srcObject = stream;
-      await target.play();
-      const detector = new Detector({ formats: ['code_39', 'code_93', 'code_128', 'ean_8', 'ean_13', 'itf', 'qr_code', 'upc_a', 'upc_e', 'data_matrix'] });
-      let lastScan = 0;
-      const frame = async (time: number) => {
-        if (done || !target) return;
-        if (time - lastScan > 120) {
-          lastScan = time;
-          try {
-            const values = await detector.detect(target);
-            const value = values.find((item) => item.rawValue)?.rawValue;
-            if (value) finish(value);
-          } catch {
-            // Camera frames can be temporarily unreadable while autofocus is settling.
-          }
+      if (!target) throw new Error('تعذّر تجهيز نافذة الكاميرا. أغلق الماسح ثم أعد فتحه.');
+      const { supported } = await BarcodeScanner.isSupported();
+      if (!supported) throw new Error('ماسح الباركود غير مدعوم في هذا المتصفح. استعمل Chrome محدّثاً أو تطبيق الهاتف.');
+
+      barcodeListener = await BarcodeScanner.addListener('barcodesScanned', ({ barcodes }) => {
+        const value = barcodes.find((item) => item.rawValue)?.rawValue;
+        if (value) finish(value);
+      });
+      errorListener = await BarcodeScanner.addListener('scanError', ({ message }) => {
+        if (!done) setErr(message || 'تعذّر تشغيل ماسح الباركود.');
+      });
+      try {
+        await BarcodeScanner.startScan({
+          formats: FORMATS,
+          lensFacing: LensFacing.Back,
+          videoElement: target,
+        });
+      } catch (error) {
+        if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError')) {
+          throw new Error('لم تسمح باستعمال الكاميرا. وافق على رسالة Chrome أو فعّل الكاميرا من إعدادات الموقع.');
         }
-        if (!done) raf = requestAnimationFrame(frame);
-      };
-      raf = requestAnimationFrame(frame);
-      const track = stream.getVideoTracks()[0];
-      const caps = track?.getCapabilities?.() as MediaTrackCapabilities & { focusMode?: string[] };
-      if (caps?.focusMode?.includes('continuous')) {
-        void track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => undefined);
+        throw error;
       }
     };
 
@@ -128,8 +114,6 @@ export function CameraScanner({ onCode, onClose, title }: { onCode: (code: strin
     void start();
     return () => {
       done = true;
-      cancelAnimationFrame(raf);
-      stream?.getTracks().forEach((track) => track.stop());
       void barcodeListener?.remove();
       void errorListener?.remove();
       document.body.classList.remove('barcode-scanner-active');
