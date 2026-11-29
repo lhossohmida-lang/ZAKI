@@ -11,7 +11,7 @@ interface AppUpdaterPlugin {
 
 const updater = registerPlugin<AppUpdaterPlugin>('AppUpdater');
 const KIND = import.meta.env.MODE === 'worker' ? 'Worker' : 'Manager';
-const CURRENT_VERSION = KIND === 'Worker' ? '0.2.5' : '0.2.6';
+const CURRENT_VERSION = KIND === 'Worker' ? '0.2.6' : '0.2.7';
 const RELEASES_API = 'https://api.github.com/repos/lhossohmida-lang/ZAKI/releases/latest';
 
 function compareVersions(a: string, b: string): number {
