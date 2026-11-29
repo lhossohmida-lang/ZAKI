@@ -1,6 +1,9 @@
 {
   "name": "shop-worker",
   "private": true,
-  "version": "0.2.4",
-  "description": "Android shell of the worker app (web code = ../src built with --mode worker into ../dist-worker)"
+  "version": "0.2.5",
+  "description": "Android shell of the worker app (web code = ../src built with --mode worker into ../dist-worker)",
+  "dependencies": {
+    "@capacitor-mlkit/barcode-scanning": "7.5.0"
+  }
 }
